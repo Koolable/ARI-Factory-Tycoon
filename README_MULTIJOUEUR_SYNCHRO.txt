@@ -70,3 +70,9 @@ NOUVEAU : TAPIS GLISSANT, COUPS, KO, PORTER ET JETER
   · en le portant : X le jette devant toi. Il retombe et reste KO encore au moins 2 s.
 - Un joueur KO ne peut plus bouger, sauter, conduire ni utiliser le pupitre ; il lâche l'engin s'il conduisait.
 FICHIERS À REMPLACER : jeu-operateur.js, jeu-operateur.html, tycoon.js, multijoueur/serveur.js
+
+SYNCHRONISATION DES COUPS
+Chaque geste est maintenant visible par toute la salle : coup de poing (bras tendu, même dans le vide),
+prise sur les épaules et lancer, avec le bruit (si on est à moins de 12 m), la poussière et le recul du
+joueur frappé, et une annonce dans le chat (« 👊 Bob a mis Léa KO ! »).
+FICHIERS À REMPLACER : jeu-operateur.js, jeu-operateur.html, multijoueur/serveur.js

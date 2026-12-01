@@ -162,7 +162,7 @@ footer{padding:0 max(4vw,12px) 32px;color:var(--soft);font-size:14px}
     </video>
     <div id="hs" class="nolab"></div>
     <canvas id="c3" hidden></canvas><div id="hs3" class="nolab" hidden></div>
-    <img id="drivePoster" src="Arbre_carre.png" onerror="this.onerror=null;this.src='Arbre_carre.webp'" alt="Arbre extrait, avec sa section carrée et l’empreinte traversante du moyeu." hidden>
+    <img id="drivePoster" src="Arbre_carre.webp" alt="Arbre extrait, avec sa section carrée et l’empreinte traversante du moyeu." hidden>
     <canvas id="windingSide" aria-label="Vue de profil de la bande, des rouleaux et de la bobine" hidden></canvas>
     <div class="load" id="load" hidden>Chargement du modèle 3D…</div>
     <div class="toast" id="toast" hidden></div>
@@ -759,7 +759,7 @@ async function init3D(){
   Object.assign(sun.shadow.camera,{left:-7,right:7,top:7,bottom:-7,far:30});sun.shadow.bias=-0.0004;sc.add(sun);
   sc.add(new THREE.HemisphereLight(0xe2f0ff,0x6b6355,0.55));
   buildWorkshop(sc);
-  const bin=Uint8Array.from(atob(window.MACHINE_GLB),ch=>ch.charCodeAt(0)).buffer;
+  const s=atob(window.MACHINE_GLB),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);const bin=u.buffer; // décodage rapide
   new THREE.GLTFLoader().parse(bin,"",gl=>{
     const m=gl.scene;
     m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});

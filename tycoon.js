@@ -246,7 +246,8 @@ const Tycoon = (()=>{
   }
   function read(){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
   function save(data){try{localStorage.setItem(key,JSON.stringify(data));return true;}catch{return false;}}
-  const money=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(n);
+  const MONEY_FMT=new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:0});
+  const money=n=>MONEY_FMT.format(n); // formateur réutilisé : il était recréé à chaque affichage
   return {motors,grades,upgrades,vehicles,staff,physics,achievements,lineDefs,DAY_LEN,TRUCK_CAPACITY,TRUCK_TRIP,Economy,read,save,money,key};
 })();
 
