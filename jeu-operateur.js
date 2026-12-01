@@ -146,6 +146,7 @@ function handleAction(action){
   if(action==='grip'){
     handling.toggle(player,clearAt);input.clear();
     if(mpIsHost()){MP.driverId=handling.driving?MP.id:null;if(handling.driving&&handling.autopilot)endAuto();}
+    else if(MP.on){if(handling.driving)MP.claimAt=Date.now();guestAct('drive',[{driving:handling.driving,cart:{...handling.cart},speed:handling.speed,turnRate:handling.turnRate}]);}
   }else if(action==='place'){
     if(canPlace())handling.start('ground',reel);
   }else if(handling.location==='none'){
@@ -1937,11 +1938,17 @@ function worldApply(w){
   }
   MP.driverId=h.driverId||null;
   const iDrive=MP.driverId===MP.id;
+  // Prise de l'engin en attente de confirmation par l'hôte : on ne l'annule pas tant que l'engin est libre.
+  const claiming=handling.driving&&!MP.driverId&&Date.now()-(MP.claimAt||0)<2500;
   // Le conducteur garde la main sur la position de l'engin (prédiction locale) ; tout le reste vient de l'hôte.
-  if(!iDrive){
+  if(!iDrive&&!claiming){
     if(h.cart&&[h.cart.x,h.cart.z,h.cart.yaw].every(Number.isFinite))Object.assign(handling.cart,h.cart);
     if(Number.isFinite(h.speed))handling.speed=h.speed;if(Number.isFinite(h.turnRate))handling.turnRate=h.turnRate;
-    if(handling.driving){handling.driving=false;notify('Un autre joueur a pris l’engin.','warn');}
+    if(handling.driving){
+      handling.driving=false;
+      const who=MP.players.get(MP.driverId)?.name;
+      notify(MP.driverId?(who||'Un autre joueur')+' conduit déjà l’engin.':'L’hôte n’a pas confirmé : reprends le timon (F).','warn');
+    }
   }
   if(['none','machine','cart','ground'].includes(h.location))handling.location=h.location;
   handling.ground=h.ground&&[h.ground.x,h.ground.z,h.ground.yaw].every(Number.isFinite)?{...h.ground}:null;

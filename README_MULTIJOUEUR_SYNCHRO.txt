@@ -53,3 +53,10 @@ Un conducteur fantôme pouvait bloquer l'engin (« un autre joueur conduit déj�
 était parti ou avait rechargé la page en conduisant, surtout s'il était l'hôte. Désormais l'hôte libère
 automatiquement l'engin si le conducteur n'est plus connecté ou n'envoie plus rien pendant 3 s.
 Fichiers à remplacer : jeu-operateur.js et jeu-operateur.html.
+
+CORRECTIF « UN AUTRE JOUEUR A PRIS L'ENGIN »
+Quand un invité prenait le timon, l'état envoyé par l'hôte juste avant sa confirmation indiquait encore
+un engin libre, et le jeu retirait le timon à l'invité. Désormais la demande part immédiatement et
+l'invité garde le timon pendant la confirmation (2,5 s maximum). Si quelqu'un conduit vraiment,
+le message indique son nom. Testé à deux navigateurs.
+Fichiers à remplacer : jeu-operateur.js et jeu-operateur.html.
