@@ -780,7 +780,10 @@ function updateShop(){
 }
 function toggleShop(on){shopOpen=on;input.clear();footVelocity.x=footVelocity.z=0;handling.speed=handling.turnRate=0;$('shop').hidden=!on;$('shopMessage').textContent='';if(on){Sfx.play('click');renderShop();}refresh();}
 $('shopBtn').onclick=()=>toggleShop(!shopOpen);$('shopClose').onclick=()=>toggleShop(false);
-$('resetTycoon').onclick=()=>{if(confirm('Recommencer et effacer la progression ?')){try{localStorage.removeItem(Tycoon.key);}catch{}removeEventListener('pagehide',persist);location.reload();}};
+$('resetTycoon').onclick=()=>{
+  if(MP.on){notify('⚠ Quitte le multijoueur avant de recommencer ta partie solo.','warn');return;}
+  if(confirm('Recommencer et effacer la progression SOLO ?')){try{localStorage.removeItem(Tycoon.key);}catch{}removeEventListener('pagehide',persist);location.reload();}
+};
 // ---------------- Téléphone : commandes clients, camion, fournisseur, messages ----------------
 let phoneOpen=false,phoneTab='offers',phoneUnread=0,phoneClock=0,phoneSig='';
 const G=Tycoon.grades;
@@ -1332,6 +1335,7 @@ for(const [id,key] of [['setGender','gender'],['setSkin','skin'],['setHairC','ha
 const slotKey=i=>'ari-tycoon-slot-'+i;
 function snapshot(){return {economy,length:reel.length,manualRpm:reel.manualRpm,player:{x:player.x,z:player.z,yaw:player.yaw},cart:handling.cart,location:handling.location,ground:handling.ground};}
 function renderSlots(){
+  if(MP.on){$('slots').innerHTML='<p class="meta">🌐 Tu es en multijoueur. Tes sauvegardes SOLO sont protégées : quitte la salle pour les enregistrer ou les charger.</p>';return;}
   $('slots').innerHTML=[1,2,3].map(i=>{let d=null;try{d=JSON.parse(localStorage.getItem(slotKey(i)));}catch{}
     const info=d?.data?.economy?`Jour ${d.data.economy.day?.n??'?'} · ${money(d.data.economy.cash||0)} · ${stars(d.data.economy.rep??2.5)} · ${new Date(d.at).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})}`:'Emplacement vide';
     return `<div class="slot"><div><b>Emplacement ${i}</b><small>${info}</small></div><button data-save="${i}">Sauvegarder ici</button><button data-load="${i}" ${d?'':'disabled'}>Charger</button></div>`;}).join('');
@@ -1339,14 +1343,18 @@ function renderSlots(){
   for(const b of document.querySelectorAll('[data-load]'))b.onclick=()=>{if(!confirm('Charger cet emplacement ? La partie en cours non sauvegardée sera remplacée.'))return;try{const d=JSON.parse(localStorage.getItem(slotKey(b.dataset.load)));loadSave(d.data);}catch{notify('Emplacement illisible.','warn');}};
 }
 function loadSave(data){
+  if(MP.on){notify('Quitte le multijoueur avant de charger une partie solo.','warn');return;}
   if(!data||typeof data!=='object'||!data.economy)throw new Error('format');
   removeEventListener('pagehide',persist);Tycoon.save(data);location.reload();
 }
 $('exportSave').onclick=()=>{
-  const blob=new Blob([JSON.stringify({game:'ARI Factory Tycoon',at:Date.now(),data:snapshot()},null,1)],{type:'application/json'});
+  // En mode multijoueur, exporter la sauvegarde SOLO, pas l'économie commune.
+  const exportData=MP.on?MP.soloBackup:snapshot();
+  const blob=new Blob([JSON.stringify({game:'ARI Factory Tycoon',at:Date.now(),data:exportData},null,1)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ari-factory-tycoon-jour-'+economy.day.n+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 };
 $('importSave').onchange=e=>{
+  if(MP.on){notify('Quitte le multijoueur avant d’importer une sauvegarde solo.','warn');e.target.value='';return;}
   const f=e.target.files?.[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const d=JSON.parse(r.result);if(!confirm('Importer cette sauvegarde ? La partie en cours sera remplacée.'))return;loadSave(d.data||d);}catch{notify('Fichier de sauvegarde invalide.','warn');Sfx.play('error');}};
   r.readAsText(f);e.target.value='';
@@ -1838,8 +1846,13 @@ const mpStatus=t=>{const e=$('mpStatus');if(e)e.textContent=t;};
 async function mpConnect(){
   if(!location.protocol.startsWith('http')){mpStatus('Pour jouer à plusieurs, lance le serveur (node multijoueur/serveur.js) puis ouvre le jeu par l’adresse qu’il affiche (http://…).');Sfx.play('error');return;}
   try{const r=await fetch('/mp/ping',{cache:'no-store'});if(!r.ok)throw 0;}catch{mpStatus('Serveur multijoueur introuvable. Lance : node multijoueur/serveur.js');Sfx.play('error');return;}
-  mpDisconnect(true);
-  MP.soloBackup={economy:coopClone(economy),length:reel.length,manualRpm:reel.manualRpm};
+  // Conserver la progression SOLO AVANT de basculer vers l'économie de la salle.
+  // La caisse coop n'est jamais écrite dans la sauvegarde solo.
+  if(MP.on)mpDisconnect(true);
+  const soloSnapshot=coopClone(snapshot());
+  const savedSolo=Tycoon.save(soloSnapshot);
+  if(!savedSolo){mpStatus('⚠ Sauvegarde solo indisponible : vérifie que le stockage du navigateur est autorisé.');return;}
+  MP.soloBackup=soloSnapshot;
   MP.room=($('mpRoom').value||'ARI').trim().slice(0,24)||'ARI';settings.mpRoom=MP.room;
   const nm=$('mpName').value.trim().slice(0,18);if(nm)settings.name=nm;applySettings();
   MP.es=new EventSource(`/mp/events?room=${encodeURIComponent(MP.room)}&id=${MP.id}&name=${encodeURIComponent(settings.name||'Opérateur')}`);
@@ -1853,9 +1866,17 @@ function mpDisconnect(silent){
   if(MP.es){MP.es.close();MP.es=null;}const was=MP.on;MP.on=false;
   for(const p of MP.players.values())removeRemote(p);MP.players.clear();$('chat').hidden=true;
   if(was&&MP.soloBackup){
-    Object.assign(economy,coopClone(MP.soloBackup.economy));
-    reel.length=MP.soloBackup.length;reel.manualRpm=MP.soloBackup.manualRpm;
+    const solo=MP.soloBackup;
+    Object.assign(economy,coopClone(solo.economy));
+    reel.length=solo.length;reel.manualRpm=solo.manualRpm;
+    if(solo.player)Object.assign(player,solo.player);
+    if(solo.cart)Object.assign(handling.cart,coopClone(solo.cart));
+    if(solo.location)handling.location=solo.location;
+    if(solo.ground)handling.ground=coopClone(solo.ground);
+    handling.setVehicle(Tycoon.vehicles[economy.vehicle],economy.vehicle);
     reel.update();applyEquipment();MP.soloBackup=null;
+    Tycoon.save(coopClone(solo)); // Confirmer que la sauvegarde solo reste intacte.
+    refresh();
   }
   MP.coopBase=null;MP.coopVersion=-1;
   if(!silent&&was){mpStatus('Hors ligne : ta partie solo est restaurée.');notify('🌐 Partie solo restaurée.');}renderMp();

@@ -65,7 +65,12 @@ const server=http.createServer((req,res)=>{
     players.set(id,{res,last:null,name});sendOne(players.get(id),{t:'coop-state',v:coop(r).version,economy:coop(r).economy,from:'server'});broadcast(r,id,{t:'join',name});
     console.log(`+ ${name} a rejoint la salle ${r} (${players.size} joueur(s))`);
     const ping=setInterval(()=>res.write(': ping\n\n'),15000);
-    req.on('close',()=>{clearInterval(ping);if(players.get(id)?.res===res){players.delete(id);broadcast(r,id,{t:'leave',name});console.log(`- ${name} a quitté la salle ${r}`);if(!players.size)rooms.delete(r);}});
+    req.on('close',()=>{clearInterval(ping);if(players.get(id)?.res===res){players.delete(id);broadcast(r,id,{t:'leave',name});console.log(`- ${name} a quitté la salle ${r}`);if(!players.size){
+      rooms.delete(r);
+      // Une salle vide termine sa session : la prochaine session repart de zéro.
+      coops.delete(r);
+      console.log(`↻ Salle ${r} terminée : prochaine partie coop à zéro`);
+    }}});
     return;
   }
   // --- Envoi d'un message (position, chat, émote…) ---
