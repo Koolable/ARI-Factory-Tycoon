@@ -368,10 +368,23 @@ function animateActor(dt){
   headGroup.rotation.y=anim.look;
   headGroup.rotation.x=-spine.rotation.x*.6+(air?.15:0)+Math.sin(phase*2)*.035*walkAmp;
 }
+let mpVisualStatusAt=0;
+function mpVisualStatus(){
+  let chip=document.getElementById('ariSyncVisual');
+  if(!MP.on){if(chip)chip.remove();return;}
+  if(!chip){
+    chip=document.createElement('div');chip.id='ariSyncVisual';
+    chip.style.cssText='position:fixed;bottom:57px;right:9px;z-index:1000;background:#142b31e8;color:#ffe267;border:1px solid #ffe267;border-radius:8px;padding:5px 8px;font:12px system-ui;pointer-events:none';
+    document.body.append(chip);
+  }
+  const age=MP.remoteAt?Math.round((Date.now()-MP.remoteAt)/100)/10:null;
+  const rpm=mpIsHost()?reel.rpm:MP.remoteRpm;
+  chip.textContent='⚙ Rotation '+(mpIsHost()?'HÔTE':MP.worldReady?'REÇUE':'EN ATTENTE')+' · '+Number(rpm||0).toFixed(1)+' tr/min'+(!mpIsHost()&&age!==null?' · '+age+'s':'');
+}
 function mpVisualAngle(){
   if(!MP.on||mpIsHost()||!MP.worldReady||!Number.isFinite(MP.remoteAngle))return reel.angle;
   // Limit extrapolation to prevent remote clients drifting when packets stop arriving.
-  const elapsed=Math.max(0,Math.min(.3,(Date.now()-MP.remoteAt)/1000));
+  const elapsed=Math.max(0,Math.min(1.0,(Date.now()-MP.remoteAt)/1000));
   return MP.remoteAngle+MP.remoteRpm*(Math.PI*2/60)*elapsed;
 }
 function draw3(dt){
@@ -486,7 +499,7 @@ async function startup(){
   }catch(error){console.warn('Vue de dessus activée',error);fallback();}
 }
 function animate(now){
-  requestAnimationFrame(animate);if(!ready||document.hidden){last=0;return;}
+  requestAnimationFrame(animate);if(!ready||(document.hidden&&!mpIsHost())){last=0;return;}
   const dt=last?Math.min(.5,Math.max(0,(now-last)/1000)):0;last=now;
   if(paused){if(renderer)draw3(0);return;}
   const steps=Math.ceil(dt*30),before=reel.direction;let changed=false;
@@ -521,6 +534,7 @@ function animate(now){
       if(modelView.fan)modelView.fan.rotation.z=visualAngle*4;
     }
   }
+  if(now-mpVisualStatusAt>500){mpVisualStatusAt=now;mpVisualStatus();}
   if(before!==reel.direction)modelView?.indicate(reel.direction);
   if(renderer)draw3(dt);else drawPlan();refresh();
 }

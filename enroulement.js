@@ -263,6 +263,19 @@ const Reel = (() => {
         }
       }
 
+      // Témoins asymétriques sur les deux extrémités de l'arbre. Les anciennes marques
+      // symétriques pouvaient paraître immobiles sur la bobine sombre.
+      const pointerMat = new THREE.MeshBasicMaterial({color:0xffe267,depthTest:false});
+      for (const side of [-1, 1]) {
+        const pointer = new THREE.Group();
+        pointer.position.set(side*.68, 0, 0);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(.025,.55,.045),pointerMat);
+        arm.position.y=.275;pointer.add(arm);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(.055,12,8),pointerMat);
+        tip.position.y=.56;pointer.add(tip);
+        pointer.renderOrder=10;
+        this.rotors[0].add(pointer);
+      }
       const material=rubberMaterial();
       this.roll=node("bobine");
       this.roll.geometry.dispose();
