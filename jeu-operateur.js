@@ -368,6 +368,12 @@ function animateActor(dt){
   headGroup.rotation.y=anim.look;
   headGroup.rotation.x=-spine.rotation.x*.6+(air?.15:0)+Math.sin(phase*2)*.035*walkAmp;
 }
+function mpVisualAngle(){
+  if(!MP.on||mpIsHost()||!MP.worldReady||!Number.isFinite(MP.remoteAngle))return reel.angle;
+  // Limit extrapolation to prevent remote clients drifting when packets stop arriving.
+  const elapsed=Math.max(0,Math.min(.3,(Date.now()-MP.remoteAt)/1000));
+  return MP.remoteAngle+MP.remoteRpm*(Math.PI*2/60)*elapsed;
+}
 function draw3(dt){
   const w=stage.clientWidth,h=stage.clientHeight,pr=renderer.getPixelRatio();
   if(renderer.domElement.width!==Math.floor(w*pr)||renderer.domElement.height!==Math.floor(h*pr)){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
@@ -402,7 +408,7 @@ function fallback(){
   renderer=null;modelView=null;$('world').hidden=true;$('plan').hidden=false;ready=true;refresh();
 }
 function drawPlan(){
-  const c=$('plan');if(panel&&mounted()){Reel.drawSide(c,reel);$('pin').hidden=true;return;}
+  const c=$('plan');if(panel&&mounted()){const visual=Object.create(reel);visual.angle=mpVisualAngle();Reel.drawSide(c,visual);$('pin').hidden=true;return;}
   const w=c.clientWidth,h=c.clientHeight,pr=Math.min(devicePixelRatio,2);
   if(c.width!==Math.round(w*pr)||c.height!==Math.round(h*pr)){c.width=Math.round(w*pr);c.height=Math.round(h*pr);}
   const g=c.getContext('2d');g.setTransform(pr,0,0,pr,0,0);g.fillStyle='#c2cec9';g.fillRect(0,0,w,h);
@@ -417,7 +423,15 @@ function drawPlan(){
     if(i===0)for(let k=0;k<4;k++)rect(l+.15+k*.86,l+.76+k*.86,t+.12,b-.12,'#b99b71');
     else rect(l+.15,l+.58,t+.17,b-.15,'#556e73');
   }
-  if(mounted())rect(-.42,.42,-reel.radius,reel.radius,'#1d2829');
+  if(mounted()){
+    rect(-.42,.42,-reel.radius,reel.radius,'#1d2829');
+    // Repère de rotation visible en vue de dessus, y compris sur les appareils sans WebGL.
+    const [mx,my]=P(0,0), a=mpVisualAngle();
+    const r=Math.max(5,s*.31);
+    g.strokeStyle='#f6d164';g.lineWidth=Math.max(3,s*.045);g.lineCap='round';
+    g.beginPath();g.moveTo(mx,my);g.lineTo(mx+Math.cos(a)*r,my+Math.sin(a)*r);g.stroke();
+    g.fillStyle='#f6d164';g.beginPath();g.arc(mx,my,Math.max(3,s*.045),0,Math.PI*2);g.fill();
+  }
   const shipZone=P(dispatch.x,dispatch.z);g.beginPath();g.strokeStyle='#218754';g.lineWidth=4;g.arc(...shipZone,s*1.05,0,Math.PI*2);g.stroke();g.fillStyle='#17613c';g.font='bold 12px system-ui';g.fillText('EXPÉDITION',shipZone[0]-34,shipZone[1]);
   const rZone=P(reception.x,reception.z);g.beginPath();g.strokeStyle='#227ac9';g.lineWidth=4;g.arc(...rZone,s*.95,0,Math.PI*2);g.stroke();g.fillStyle='#175b9d';g.fillText('RÉCEPTION',rZone[0]-35,rZone[1]-s*.8);
   const dock=P(2.6,0);g.beginPath();g.strokeStyle='#c38d20';g.lineWidth=3;g.arc(...dock,s*.72,0,Math.PI*2);g.stroke();
@@ -498,12 +512,14 @@ function animate(now){
   if(sim&&!shopOpen)economy.playTime+=dt;Sfx.motor(mounted()?reel.rpm:0,economy.maxRpm);
   income=dt>0?gain/dt:0;saveClock+=dt;if(saveClock>=2){checkGoals();tipTriggers();persist();saveClock=0;}
   if(changed)modelView?.paint(reel);
-  // Animation continue des invités sur la base de l'angle absolu autoritaire.
-  if(MP.on&&!mpIsHost()&&MP.worldReady&&modelView&&Number.isFinite(MP.remoteAngle)){
-    const elapsed=Math.max(0,Math.min(.4,(Date.now()-MP.remoteAt)/1000));
-    const visualAngle=MP.remoteAngle+MP.remoteRpm*(2*Math.PI/60)*elapsed;
-    for(const rotor of modelView.rotors)if(rotor)rotor.rotation.x=visualAngle;
-    if(modelView.fan)modelView.fan.rotation.z=visualAngle*4;
+  // L'animation 3D des invités utilise directement la phase de rotation reçue du serveur.
+  // Un état partagé peut changer la vitesse sans changer assez la longueur pour repeindre le rouleau.
+  if(modelView&&MP.on&&!mpIsHost()&&MP.worldReady){
+    const visualAngle=mpVisualAngle();
+    if(Number.isFinite(visualAngle)){
+      for(const rotor of modelView.rotors)if(rotor)rotor.rotation.x=visualAngle;
+      if(modelView.fan)modelView.fan.rotation.z=visualAngle*4;
+    }
   }
   if(before!==reel.direction)modelView?.indicate(reel.direction);
   if(renderer)draw3(dt);else drawPlan();refresh();
@@ -1872,7 +1888,7 @@ function worldApply(w){
     MP.remoteAt=Date.now();
     // La phase de rotation dépend de l'angle, pas d'un seuil de 5 mm de bande.
     // Sinon la bobine reste visuellement figée à faible vitesse chez les invités.
-    if(Math.abs(oldAngle-reel.angle)>1e-8||Math.abs(oldRpm-reel.rpm)>1e-8)modelView?.paint(reel);
+    if(Math.abs(oldAngle-reel.angle)>1e-8||Math.abs(oldRpm-reel.rpm)>1e-8||Math.abs(reel.angle-MP.remoteAngle)>1e-8)modelView?.paint(reel);
     modelView?.indicate(reel.direction);
   }
   if(['none','machine','cart','ground'].includes(h.location))handling.location=h.location;

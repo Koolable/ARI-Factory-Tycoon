@@ -249,6 +249,19 @@ const Reel = (() => {
       this.selector=node("selector");this.green=[node("lamp_g"),node("pup_lamp")];this.amber=node("lamp_o");
       this.cheeks=this.rotors[0].children.filter(p=>/^(flasque-?\d|hole)/.test(p.name));
       this.showLayers(true);
+      // Petits repères jaunes sur les flasques tournants : la rotation reste visible
+      // même si le ruban et le mandrin sont de teinte uniforme.
+      const markerMat=new THREE.MeshStandardMaterial({color:0xf2bc45,metalness:.45,roughness:.36,emissive:0x49320b,emissiveIntensity:.3});
+      for(const side of [-1,1]){
+        for(let i=0;i<3;i++){
+          const a=i*tau/3+.23;
+          const mark=new THREE.Mesh(new THREE.BoxGeometry(.015,.07,.095),markerMat);
+          mark.position.set(side*.457,Math.cos(a)*.56,Math.sin(a)*.56);
+          mark.rotation.x=a;
+          mark.castShadow=true;
+          this.rotors[0].add(mark);
+        }
+      }
 
       const material=rubberMaterial();
       this.roll=node("bobine");
