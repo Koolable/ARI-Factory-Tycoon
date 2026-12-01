@@ -47,7 +47,7 @@ const distance=()=>Math.hypot(player.x-station.x,player.z-station.z);
 const near=()=>distance()<=1.28;
 function openPanel(open){
   if(shopOpen)return;
-  if(open&&(handling.driving||!near()||!ready||help))return;
+  if(open&&(handling.driving||!near()||!ready||help||ko.t>0||ko.carriedBy))return;
   panel=open;input.clear();footVelocity.x=footVelocity.z=0;$('panel').hidden=!open;
   if(open){Sfx.play('click');player.yaw=Math.atan2(player.x-station.x,player.z-station.z);buttons.find(b=>!b.disabled)?.focus({preventScroll:true});}
   else $('interact').focus({preventScroll:true});
@@ -139,6 +139,7 @@ function refresh(){
   put('interact',!ready?'Chargement de l’atelier…':near()?'Utiliser le pupitre · E':'Pupitre à '+distance().toFixed(1).replace('.',',')+' m');
 }
 function handleAction(action){
+  if(!MP.remoteAction&&(ko.t>0||ko.carriedBy))return; // KO : plus d'actions (sauf celles des amis exécutées par l'hôte)
   if(!MP.remoteAction&&(shopOpen||panel||help)||!ready||handling.transfer)return;
   footVelocity.x=footVelocity.z=0;if(action!=='grip')press();
   if(action==='grip'&&MP.on&&!handling.driving&&MP.driverId&&MP.driverId!==MP.id){notify('Un autre joueur conduit déjà cet engin.','warn');return;}
@@ -209,6 +210,7 @@ addEventListener('keydown',e=>{
   if(!$('questModal').hidden){if(e.key==='Escape'||e.key.toLowerCase()==='j'){e.preventDefault();toggleQuests(false);}return;}
   if(!e.repeat&&e.key.toLowerCase()==='j'&&!shopOpen){e.preventDefault();toggleQuests(true);return;}
   if(e.key==='Enter'&&MP.on&&!shopOpen){e.preventDefault();openChat();return;}
+  if(!e.repeat&&e.key.toLowerCase()==='x'&&!shopOpen){e.preventDefault();friendAction();return;}
   if(!e.repeat&&e.key.toLowerCase()==='k'&&!shopOpen){e.preventDefault();useRepairKit();return;}
   if(!e.repeat&&e.key.toLowerCase()==='h'&&!shopOpen){e.preventDefault();toggleDetails();return;}
   if(e.key==='Shift')runHeld=true;
@@ -237,7 +239,8 @@ for(const b of document.querySelectorAll('[data-move]')){
 function overlap(x,z,radius=.22){
   let pen=Math.max(0,-6+radius-x,x-(6-radius),-7.6+radius-z,z-(5.2-radius));
   // La bande au sol (obstacle n°2) se franchit en sautant ; les barrières du parcours aussi.
-  solids.forEach(([l,r,t,b],i)=>{if(i===2&&player.y>.3)return;pen=Math.max(pen,radius-Math.hypot(x-Math.max(l,Math.min(x,r)),z-Math.max(t,Math.min(z,b))));});
+  solids.forEach(([l,r,t,b],i)=>{if(i===2)return; // le tapis au sol est praticable (il glisse)
+pen=Math.max(pen,radius-Math.hypot(x-Math.max(l,Math.min(x,r)),z-Math.max(t,Math.min(z,b))));});
   if(course.visible&&player.y<.32)for(const [l,r,t,b] of course.hurdles)pen=Math.max(pen,radius-Math.hypot(x-Math.max(l,Math.min(x,r)),z-Math.max(t,Math.min(z,b))));
   const soft=(p,r)=>{pen=Math.max(pen,r-Math.hypot(x-p.x,z-p.z));};
   soft(handling.cart,.66);if(handling.ground)soft(handling.ground,.77);if(stockReady())soft(reception,.68);
@@ -251,7 +254,8 @@ let camion=null,runHeld=false,jumpQueued=0,spine=null,headGroup=null,decor=null;
 const GRAVITY=9.81,JUMP_SPEED=4.0;
 const anim={t:0,land:0,squash:0,lean:0,look:0,step:0};
 function walk(dt){
-  const directions=new Set(input.values()),horizontal=Number(directions.has('right'))-Number(directions.has('left')),vertical=Number(directions.has('up'))-Number(directions.has('down'));
+  if(koTick(dt))return; // porté par un ami : il ne contrôle plus son personnage
+  const directions=new Set(ko.t>0?[]:input.values()),horizontal=Number(directions.has('right'))-Number(directions.has('left')),vertical=Number(directions.has('up'))-Number(directions.has('down'));
   const len=Math.hypot(horizontal,vertical),ox=player.x,oz=player.z;
   jumpQueued=Math.max(0,jumpQueued-dt);
   const grounded=player.y<=0&&player.vy<=0;
@@ -266,7 +270,7 @@ function walk(dt){
       const here=overlap(player.x,player.z),pass=(x,z)=>{const o=overlap(x,z);return o===0||o<here-1e-5;};
       if(grounded&&jumpQueued>0){player.vy=JUMP_SPEED;jumpQueued=0;anim.squash=.45;Sfx.play('jump');}
       // En l'air, on garde son élan : très peu de contrôle de trajectoire.
-      const top=runHeld?3.6:2.15,accel=grounded?(len?(runHeld?10:8):12):1.6;
+      const top=runHeld?3.6:2.15,accel=(grounded?(len?(runHeld?10:8):12):1.6)*(onBelt()?.22:1); // le tapis glisse
       const ax=dx*top-footVelocity.x,az=dz*top-footVelocity.z;
       const ratio=Math.min(1,accel*dt/Math.max(.00001,Math.hypot(ax,az)));
       if(grounded||len){footVelocity.x+=ax*ratio;footVelocity.z+=az*ratio;}
@@ -283,16 +287,17 @@ function walk(dt){
   if(travel>.00001){
     const target=Math.atan2(ox-player.x,oz-player.z);
     const difference=target-player.yaw;
-    if(!handling.driving)player.yaw+=Math.atan2(Math.sin(difference),Math.cos(difference))*(1-Math.exp(-15*dt));
+    if(!handling.driving&&!(ko.t>0))player.yaw+=Math.atan2(Math.sin(difference),Math.cos(difference))*(1-Math.exp(-15*dt));
     if(player.y<=0)phase+=travel*(runHeld&&!handling.driving?5.0:6.6);
   }
   stride+=((travel>.00001&&player.y<=0?1:0)-stride)*(1-Math.exp(-13*dt));
   // Bruit de pas à chaque appui au sol.
   const step=Math.floor(phase/Math.PI);
   if(step!==anim.step){anim.step=step;const seated=handling.driving&&economy.vehicle>=2;if(stride>.4&&player.y<=0&&!seated)Sfx.play('step');}
+  beltTick(dt);
 }
 function jump(){
-  if(panel||help||shopOpen)return;
+  if(panel||help||shopOpen||ko.t>0||ko.carriedBy)return;
   if(handling.driving){Sfx.play('horn');return;}   // au volant, Espace = klaxon
   jumpQueued=.15;
 }
@@ -395,7 +400,7 @@ function mpVisualAngle(){
 function draw3(dt){
   const w=stage.clientWidth,h=stage.clientHeight,pr=renderer.getPixelRatio();
   if(renderer.domElement.width!==Math.floor(w*pr)||renderer.domElement.height!==Math.floor(h*pr)){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
-  followCamera(dt);animateActor(dt);animateExtras(dt);updateNpcs(dt);updatePuffs(dt);drawMinimap();camion?.update(dt,economy.truck,Tycoon.grades.map(g=>g.color),Tycoon.TRUCK_TRIP);decor?.tick(dt,{broken:!!economy.broken,running:mounted()&&reel.moving,full:mounted()&&reel.percent===100,empty:!hasReel()});
+  followCamera(dt);animateActor(dt);animateExtras(dt);friendPose(actor,ko.t>0,!!ko.carriedBy,player.yaw,anim.t);if(carrying)for(const a of arms){a.arm.rotation.x=2.7;a.elbow.rotation.x=.5;}updateNpcs(dt);updatePuffs(dt);drawMinimap();camion?.update(dt,economy.truck,Tycoon.grades.map(g=>g.color),Tycoon.TRUCK_TRIP);decor?.tick(dt,{broken:!!economy.broken,running:mounted()&&reel.moving,full:mounted()&&reel.percent===100,empty:!hasReel()});
   const t=1-Math.exp(-3.3*dt),narrow=Math.max(1,1.25/camera.aspect);
   const fx=panel ? .3 : player.x*.68+.1,fz=panel?-1.35:player.z*.68-.3;
   desired.set(fx,.85+player.y*.35,fz);aim.lerp(desired,t);
@@ -1422,6 +1427,7 @@ $('importSave').onchange=e=>{
   r.readAsText(f);e.target.value='';
 };
 // ---- Commandes tactiles supplémentaires ----
+$('touchPunch').onpointerdown=e=>{e.preventDefault();friendAction();};
 $('touchRun').onpointerdown=e=>{e.preventDefault();runHeld=!runHeld;$('touchRun').classList.toggle('on',runHeld);};
 $('touchZoomIn').onpointerdown=e=>{e.preventDefault();camZoom=Math.max(.55,camZoom*.85);};
 $('touchZoomOut').onpointerdown=e=>{e.preventDefault();camZoom=Math.min(1.9,camZoom*1.15);};
@@ -2042,7 +2048,7 @@ function mpDisconnect(silent){
 function mpPost(msg){if(!MP.on)return;fetch(`/mp/send?room=${encodeURIComponent(MP.room)}&id=${MP.id}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(msg),keepalive:JSON.stringify(msg).length<60000}).catch(()=>{});}
 function mpSendState(force){
   const s={t:'s',name:settings.name||'Opérateur',x:+player.x.toFixed(2),z:+player.z.toFixed(2),y:+player.y.toFixed(2),yaw:+player.yaw.toFixed(2),
-    drv:handling.driving?1:0,veh:economy.vehicle,look:playerLook()};
+    drv:handling.driving?1:0,veh:economy.vehicle,look:playerLook(),ko:ko.t>0?1:0,cr:ko.carriedBy?1:0,ca:carrying?1:0};
   const k=JSON.stringify(s);if(!force&&k===MP.lastSent)return;MP.lastSent=k;mpPost(s);
 }
 // Conducteur fantôme (joueur parti, page rechargée, hôte remplacé) : l'engin est libéré.
@@ -2078,6 +2084,7 @@ function mpOnMessage(m){
     return;
   }
   if(m.t==='act'){hostAct(m);return;}
+  if(m.t==='hit'||m.t==='carry'||m.t==='throw'){friendMsg(m);return;}
   if(m.t==='note'){if(!mpIsHost()){MP.noMirror=true;notify(m.msg,m.kind||'');MP.noMirror=false;if(m.kind==='goal')confetti(30);}return;}
   if(m.t==='day'){if(!mpIsHost()&&m.sum)showDay(m.sum);return;}
   if(m.t==='full'){mpStatus('La salle est pleine (8 joueurs maximum).');mpDisconnect(true);return;}
@@ -2127,15 +2134,108 @@ function updateRemotes(dt){
     p.cpos.x+=(s.cx-p.cpos.x)*k;p.cpos.z+=(s.cz-p.cpos.z)*k;p.cpos.yaw+=Math.atan2(Math.sin(s.cy-p.cpos.yaw),Math.cos(s.cy-p.cpos.yaw))*k;
     const sp=dt>0?Math.hypot(p.pos.x-ox,p.pos.z-oz)/dt:0;p.phase+=sp*dt*(sp>2.6?5:6.6);p.amp=ease(p.amp,Math.min(1.3,sp/2),10,dt);
     const seated=s.drv&&s.veh>=3,yOff=seated?-.22:s.drv&&s.veh===2?.14:0;
-    p.obj.position.set(p.pos.x,p.pos.y+yOff-.012+Math.abs(Math.cos(p.phase))*.025*p.amp,p.pos.z);p.obj.rotation.set(0,p.pos.yaw,0);
+    p.obj.position.set(p.pos.x,p.pos.y+yOff-.012+Math.abs(Math.cos(p.phase))*.025*p.amp,p.pos.z);p.obj.rotation.set(0,p.pos.yaw,0);friendPose(p.obj,!!s.ko,!!s.cr,p.pos.yaw,performance.now()/1000);
     p.cart.visible=false;
     p.cheer=Math.max(0,p.cheer-dt);const sn=Math.sin(p.phase),r=p.rig;
     for(const {hip,knee,side} of r.legs){let h,kk;if(seated){h=1.42;kk=-1.45;}else if(p.pos.y>.05){h=.5;kk=-.9;}else{const ls=sn*side;h=ls*.42*p.amp;kk=-Math.max(0,ls)*.55*p.amp-.08*p.amp;}hip.rotation.x=ease(hip.rotation.x,h,20,dt);knee.rotation.x=ease(knee.rotation.x,kk,20,dt);}
-    for(const {arm,elbow,side} of r.arms){let ax,el;if(p.cheer>0){ax=2.8+Math.sin(p.cheer*14)*.3*side;el=.4;}else if(s.drv){ax=seated?.85:1.05;el=seated?.75:.3;}else{ax=-sn*side*.4*p.amp;el=.12+.35*p.amp;}arm.rotation.x=ease(arm.rotation.x,ax,12,dt);elbow.rotation.x=ease(elbow.rotation.x,el,12,dt);}
+    for(const {arm,elbow,side} of r.arms){let ax,el;if(s.ca){ax=2.7;el=.5;}else if(p.cheer>0){ax=2.8+Math.sin(p.cheer*14)*.3*side;el=.4;}else if(s.drv){ax=seated?.85:1.05;el=seated?.75:.3;}else{ax=-sn*side*.4*p.amp;el=.12+.35*p.amp;}arm.rotation.x=ease(arm.rotation.x,ax,12,dt);elbow.rotation.x=ease(elbow.rotation.x,el,12,dt);}
     r.spine.rotation.x=ease(r.spine.rotation.x,-.08*Math.min(1,p.amp),8,dt);
     if(p.bubble){p.bubbleT-=dt;if(p.bubbleT<=0){p.obj.remove(p.bubble);p.bubble=null;}}
     if(p.blob){p.blob.position.set(p.pos.x,.007,p.pos.z);}
   }
+}
+// ===================== Tapis glissant, coups, KO, porter et jeter =====================
+// Le tapis d'alimentation (bande au sol) : on peut marcher dessus, il glisse, et il avance avec la bande.
+const BELT={l:-.45,r:.45,t:-8,b:-3.04};
+const onBelt=()=>player.x>BELT.l&&player.x<BELT.r&&player.z>BELT.t&&player.z<BELT.b&&player.y<=.02&&!handling.driving;
+let slideClock=0;
+function beltSpeed(){
+  // Vitesse linéaire réelle de la bande (m/s) : ω × rayon de la bobine, dans le sens de l'enroulement.
+  if(!mounted()||!reel.moving)return 0;
+  const v=Math.abs(reel.rpm)*2*Math.PI*(reel.radius||.21)/60;
+  return Math.min(4,v)*Math.sign(reel.rpm||reel.direction);
+}
+function beltTick(dt){
+  if(!onBelt())return;
+  const v=beltSpeed();
+  if(v){const z=player.z+v*dt;if(z<BELT.b-.05||v<0)player.z=Math.max(BELT.t+.05,Math.min(BELT.b-.05,z));}
+  // Bruit de glissade quand on bouge sur le tapis.
+  slideClock-=dt;const moving=Math.hypot(footVelocity.x,footVelocity.z)>.3||Math.abs(v)>.15;
+  if(moving&&slideClock<=0){slideClock=.28;Sfx.play('slide');}
+}
+// ---- KO, coups, portage ----
+const ko={t:0,carriedBy:null,by:null};let carrying=null,punchCd=0,carryAt=0;
+const KO_TIME=5;
+function forwardOf(yaw){return {x:-Math.sin(yaw),z:-Math.cos(yaw)};}
+function nearestFriend(maxD=1.35,front=true){
+  let best=null,bd=maxD;const f=forwardOf(player.yaw);
+  for(const p of MP.players.values()){
+    if(!p.obj)continue;const dx=p.pos.x-player.x,dz=p.pos.z-player.z,d=Math.hypot(dx,dz);
+    if(d>bd)continue;if(front&&d>.25&&(dx*f.x+dz*f.z)/d<.35)continue;best=p;bd=d;
+  }
+  return best;
+}
+// Touche X : frapper, prendre un joueur KO sur les épaules, ou le jeter.
+function friendAction(){
+  if(!MP.on){notify('Frapper et porter : uniquement en multijoueur, avec tes amis.');return;}
+  if(ko.t>0||ko.carriedBy||handling.driving||panel||help||shopOpen||Date.now()<punchCd)return;
+  punchCd=Date.now()+550;
+  if(carrying){
+    const f=forwardOf(player.yaw);
+    mpPost({t:'throw',to:carrying,vx:f.x*5.5,vz:f.z*5.5,vy:4.6});
+    const p=MP.players.get(carrying);carrying=null;extra.press=.45;Sfx.play('jump');
+    notify('🤾 Tu as jeté '+(p?.name||'ton ami')+' !');return;
+  }
+  const near=nearestFriend(1.4,false);
+  if(near&&near.target.ko&&!near.target.cr){carrying=near.id;carryAt=Date.now();mpPost({t:'carry',to:near.id});Sfx.play('load');notify('💪 Tu portes '+near.name+'. X pour le jeter.');return;}
+  extra.press=.45;anim.punch=.35;
+  const p=nearestFriend(1.35,true);
+  if(p&&!p.target.ko){const f=forwardOf(player.yaw);mpPost({t:'hit',to:p.id,dx:f.x,dz:f.z});Sfx.play('punch');shake=Math.max(shake,.25);notify('👊 '+p.name+' est KO !');}
+  else Sfx.play('swing');
+}
+function friendMsg(m){
+  const who=MP.players.get(m.from)?.name||'Un joueur';
+  if(m.t==='hit'){
+    if(ko.t>0)return;
+    ko.t=KO_TIME;ko.by=m.from;
+    if(handling.driving){handling.driving=false;handling.speed=0;handling.turnRate=0;}
+    if(panel)openPanel(false);
+    const dx=Number(m.dx)||0,dz=Number(m.dz)||0;footVelocity.x=dx*4.2;footVelocity.z=dz*4.2;player.vy=2.2;
+    Sfx.play('punch');Sfx.play('ko');shake=Math.max(shake,.8);notify('💥 '+who+' t’a mis KO ! (5 s)','warn');
+  }
+  if(m.t==='carry'&&ko.t>0&&!ko.carriedBy){ko.carriedBy=m.from;notify('😵 '+who+' te porte sur ses épaules…','warn');}
+  if(m.t==='throw'&&ko.carriedBy===m.from){
+    ko.carriedBy=null;ko.t=Math.max(ko.t,2);player.y=Math.max(player.y,1.3);
+    footVelocity.x=Number(m.vx)||0;footVelocity.z=Number(m.vz)||0;player.vy=Number(m.vy)||4;
+    Sfx.play('jump');notify('🌀 '+who+' t’a jeté !','warn');
+  }
+}
+// Renvoie true si le joueur ne contrôle pas son personnage (porté) : sa position suit le porteur.
+function koTick(dt){
+  anim.punch=Math.max(0,(anim.punch||0)-dt);
+  // Le porteur lâche si l'ami a disparu, ou si la prise n'a pas été acceptée (l'ami s'était déjà relevé).
+  if(carrying){const p=MP.players.get(carrying);if(!p||(!p.target.cr&&Date.now()-carryAt>1500))carrying=null;}
+  if(ko.carriedBy){
+    const c=MP.players.get(ko.carriedBy);
+    if(!c){ko.carriedBy=null;return false;}
+    const y=c.pos.yaw,rx=Math.cos(y),rz=-Math.sin(y);
+    player.x=c.pos.x+rx*.85;player.z=c.pos.z+rz*.85;player.y=1.42;player.vy=0;player.yaw=y;footVelocity.x=footVelocity.z=0;
+    return true;
+  }
+  if(ko.t>0){
+    // Le compte à rebours ne démarre qu'une fois au sol.
+    if(player.y<=0){ko.t=Math.max(0,ko.t-dt);if(ko.t===0){notify('😤 Tu te relèves !');Sfx.play('repair');}}
+  }
+  return false;
+}
+// Pose du corps : allongé quand KO, en travers des épaules quand on est porté.
+function friendPose(obj,isKo,carried,yaw,t){
+  if(!obj)return;obj.rotation.order='YXZ';
+  if(carried){obj.rotation.set(0,yaw,Math.PI/2);}
+  else if(isKo){obj.rotation.set(Math.PI/2*.97,yaw,0);obj.position.y+=.13;}
+  let stars=obj.userData.koStars;
+  if((isKo||carried)&&!stars){stars=obj.userData.koStars=nameSprite('💫 KO','rgba(120,40,140,.9)');stars.scale.set(.8,.2,1);obj.add(stars);}
+  if(stars){stars.visible=!!(isKo||carried);if(stars.visible){stars.position.set(0,2.0,0);stars.material.rotation=Math.sin(t*4)*.2;}}
 }
 function mpTick(dt){
   if(!MP.on)return;

@@ -76,6 +76,10 @@ const server=http.createServer((req,res)=>{
         case 'c':msg.text=String(msg.text||'').slice(0,160);broadcast(R,id,msg);break;
         case 's':c.last=msg;broadcast(R,id,msg);break;
         case 'e':broadcast(R,id,{t:'e',e:String(msg.e||'').slice(0,10)});break;
+        case 'hit':case 'carry':case 'throw':{ // coup, portage, lancer : uniquement au joueur visé
+          const to=R.players.get(clean(msg.to,24));
+          if(to)send(to,{t:msg.t,from:id,dx:+msg.dx||0,dz:+msg.dz||0,vx:+msg.vx||0,vz:+msg.vz||0,vy:+msg.vy||0});
+          break;}
         default:res.writeHead(400);return res.end();
       }
       res.writeHead(204);res.end();

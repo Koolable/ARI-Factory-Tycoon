@@ -297,6 +297,10 @@ const Sfx = (()=>{
     beep:()=>tone(1050,.12,'square',.025),
     siren:()=>{for(let i=0;i<6;i++)tone(i%2?600:900,.25,'sawtooth',.035,i*.26);},
     power:()=>tone(300,.8,'sawtooth',.06,0,.2),
+    punch:()=>{tone(140,.12,'square',.09,0,.5);tone(90,.18,'sine',.12,.02,.6);},
+    swing:()=>tone(700,.12,'sine',.03,0,.4),
+    ko:()=>{[880,740,620,520].forEach((f,i)=>tone(f,.14,'triangle',.05,.15+i*.12));},
+    slide:()=>{tone(180+Math.random()*80,.22,'sawtooth',.012,0,1.4);},
     horn:()=>{tone(392,.32,'square',.045);tone(494,.32,'square',.04);}
   };
   function play(name){try{sounds[name]?.();}catch{}}

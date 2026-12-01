@@ -60,3 +60,13 @@ un engin libre, et le jeu retirait le timon à l'invité. Désormais la demande 
 l'invité garde le timon pendant la confirmation (2,5 s maximum). Si quelqu'un conduit vraiment,
 le message indique son nom. Testé à deux navigateurs.
 Fichiers à remplacer : jeu-operateur.js et jeu-operateur.html.
+
+NOUVEAU : TAPIS GLISSANT, COUPS, KO, PORTER ET JETER
+- Le tapis d'alimentation au sol est praticable. Il glisse (on a du mal à s'arrêter) et, quand la machine
+  enroule, il emporte le joueur vers la machine à la vitesse réelle de la bande. Bruit de glissade.
+- Touche X (bouton 👊 sur téléphone), en multijoueur :
+  · près d'un ami debout et face à lui : coup de poing, il est projeté et tombe KO 5 s (allongé, étoiles 💫) ;
+  · près d'un ami KO : tu le prends sur tes épaules ;
+  · en le portant : X le jette devant toi. Il retombe et reste KO encore au moins 2 s.
+- Un joueur KO ne peut plus bouger, sauter, conduire ni utiliser le pupitre ; il lâche l'engin s'il conduisait.
+FICHIERS À REMPLACER : jeu-operateur.js, jeu-operateur.html, tycoon.js, multijoueur/serveur.js
