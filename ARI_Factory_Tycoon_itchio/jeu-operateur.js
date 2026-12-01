@@ -492,8 +492,9 @@ function animate(now){
 }
 function persist(){
   // Save the last stable load location, plus all earnings and the credited high-water mark.
-  const ok=Tycoon.save({economy,length:reel.length,manualRpm:reel.manualRpm,player,cart:handling.cart,location:handling.location,ground:handling.ground});
-  $('saveInfo').textContent=ok?'Sauvegarde locale automatique':'Sauvegarde indisponible dans ce navigateur';
+  const ok=MP.on?true:Tycoon.save({economy,length:reel.length,manualRpm:reel.manualRpm,player,cart:handling.cart,location:handling.location,ground:handling.ground});
+  if(MP.on)coopFlush();
+  $('saveInfo').textContent=MP.on?'Économie commune synchronisée (temporaire sur Render)':ok?'Sauvegarde locale automatique':'Sauvegarde indisponible dans ce navigateur';
 }
 function notify(msg,kind=''){
   const box=$('tyNotice');box.hidden=false;
@@ -1801,16 +1802,48 @@ function soundTick(dt){
   beepT-=dt;if(handling.speed<-.05&&(handling.driving||handling.autopilot)&&beepT<=0){beepT=.6;Sfx.play('beep');}
 }
 // ===================== Multijoueur : présence partagée, chat, émotes =====================
-const MP={on:false,room:'ARI',id:Math.random().toString(36).slice(2,10),es:null,players:new Map(),sendT:0,lastSent:''};
+const MP={on:false,room:'ARI',id:Math.random().toString(36).slice(2,10),es:null,players:new Map(),sendT:0,lastSent:'',
+  coopVersion:-1,coopBase:null,coopBusy:false,coopTimer:0,soloBackup:null};
+const coopClone=x=>JSON.parse(JSON.stringify(x));
+const coopSame=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const coopDeltas=new Set(['cash','earned','shipped','contractsDone','checksDone','meters','playTime','bestSale']);
+const coopFields=['motor','grade','ownedMotor','ownedVehicle','vehicle','levels','order','peak','quality','stock','lines','staff','rep','wear','broken','repair','orders','offers','truck','nextOfferIn','orderSeq','ordersFailed','day','wages','quest','items','boost','done','bestGrade','history','messages','cosmetics','style','tips','records'];
+function coopSetState(s,v){
+  if(!s||!Number.isInteger(v))return;
+  MP.coopVersion=v;MP.coopBase=coopClone(s);
+  Object.assign(economy,coopClone(s));
+  if(reel.manualRpm!==null)reel.manualRpm=Math.min(reel.manualRpm,economy.maxRpm);
+  applyEquipment();refresh();renderMp();
+}
+function coopPatch(base,now){
+  const patch={};
+  for(const k of coopDeltas){const d=(Number(now[k])||0)-(Number(base[k])||0);if(Math.abs(d)>1e-7)patch[k]=Math.round(d*1e6)/1e6;}
+  for(const k of coopFields)if(!coopSame(now[k],base[k]))patch[k]=now[k];
+  return patch;
+}
+async function coopFlush(){
+  if(!MP.on||MP.coopBusy||!MP.coopBase||MP.coopVersion<0)return;
+  const current=coopClone(economy),patch=coopPatch(MP.coopBase,current);
+  if(!Object.keys(patch).length)return;
+  MP.coopBusy=true;
+  try{
+    const r=await fetch(`/mp/send?room=${encodeURIComponent(MP.room)}&id=${MP.id}`,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({t:'coop-patch',v:MP.coopVersion,patch})});
+    if(!r.ok&&r.status!==409)mpStatus('⚠ Synchronisation de la caisse interrompue.');
+  }catch{mpStatus('⚠ Connexion perdue : les achats ne sont pas synchronisés.');}
+  finally{MP.coopBusy=false;}
+}
 const mpStatus=t=>{const e=$('mpStatus');if(e)e.textContent=t;};
 async function mpConnect(){
   if(!location.protocol.startsWith('http')){mpStatus('Pour jouer à plusieurs, lance le serveur (node multijoueur/serveur.js) puis ouvre le jeu par l’adresse qu’il affiche (http://…).');Sfx.play('error');return;}
   try{const r=await fetch('/mp/ping',{cache:'no-store'});if(!r.ok)throw 0;}catch{mpStatus('Serveur multijoueur introuvable. Lance : node multijoueur/serveur.js');Sfx.play('error');return;}
   mpDisconnect(true);
+  MP.soloBackup={economy:coopClone(economy),length:reel.length,manualRpm:reel.manualRpm};
   MP.room=($('mpRoom').value||'ARI').trim().slice(0,24)||'ARI';settings.mpRoom=MP.room;
   const nm=$('mpName').value.trim().slice(0,18);if(nm)settings.name=nm;applySettings();
   MP.es=new EventSource(`/mp/events?room=${encodeURIComponent(MP.room)}&id=${MP.id}&name=${encodeURIComponent(settings.name||'Opérateur')}`);
-  MP.on=true;MP.lastSent='';
+  MP.on=true;MP.lastSent='';MP.coopBase=null;MP.coopVersion=-1;MP.coopTimer=0;
   MP.es.onmessage=e=>{try{mpOnMessage(JSON.parse(e.data));}catch{}};
   MP.es.onerror=()=>mpStatus('Connexion perdue… nouvelle tentative automatique.');
   MP.es.onopen=()=>{mpStatus('Connecté à la salle « '+MP.room+' ».');notify('🌐 Connecté à la salle « '+MP.room+' » : tes amis peuvent te rejoindre.');Sfx.play('arrive');MP.lastSent='';};
@@ -1819,7 +1852,13 @@ async function mpConnect(){
 function mpDisconnect(silent){
   if(MP.es){MP.es.close();MP.es=null;}const was=MP.on;MP.on=false;
   for(const p of MP.players.values())removeRemote(p);MP.players.clear();$('chat').hidden=true;
-  if(!silent&&was){mpStatus('Hors ligne.');notify('🌐 Déconnecté du multijoueur.');}renderMp();
+  if(was&&MP.soloBackup){
+    Object.assign(economy,coopClone(MP.soloBackup.economy));
+    reel.length=MP.soloBackup.length;reel.manualRpm=MP.soloBackup.manualRpm;
+    reel.update();applyEquipment();MP.soloBackup=null;
+  }
+  MP.coopBase=null;MP.coopVersion=-1;
+  if(!silent&&was){mpStatus('Hors ligne : ta partie solo est restaurée.');notify('🌐 Partie solo restaurée.');}renderMp();
 }
 function mpPost(msg){if(!MP.on)return;fetch(`/mp/send?room=${encodeURIComponent(MP.room)}&id=${MP.id}`,{method:'POST',body:JSON.stringify(msg),keepalive:true}).catch(()=>{});}
 function mpSendState(){
@@ -1830,6 +1869,12 @@ function mpSendState(){
   const k=JSON.stringify(s);if(k===MP.lastSent)return;MP.lastSent=k;mpPost(s);
 }
 function mpOnMessage(m){
+  if(m.t==='coop-state'||m.t==='coop-conflict'){
+    if(MP.coopBusy&&m.t==='coop-state'&&m.from!==MP.id)return;
+    coopSetState(m.economy,m.v);
+    if(m.t==='coop-conflict')notify('⚠ Action simultanée : état commun actualisé. Réessaie ton achat.','warn');
+    return;
+  }
   if(m.t==='full'){mpStatus('La salle est pleine (8 joueurs maximum).');mpDisconnect(true);return;}
   if(m.t==='join'){chatLine('🌐',m.name+' a rejoint l’usine.');Sfx.play('sms');MP.lastSent='';return;}
   if(m.t==='leave'){const p=MP.players.get(m.from);if(p){removeRemote(p);MP.players.delete(m.from);}chatLine('🌐',(m.name||'Un joueur')+' est parti.');renderMp();return;}
@@ -1889,7 +1934,7 @@ function updateRemotes(dt){
   }
 }
 function mpTick(dt){
-  if(!MP.on)return;MP.sendT-=dt;if(MP.sendT<=0){MP.sendT=.1;mpSendState();}
+  if(!MP.on)return;MP.coopTimer-=dt;if(MP.coopTimer<=0){MP.coopTimer=.35;coopFlush();}MP.sendT-=dt;if(MP.sendT<=0){MP.sendT=.1;mpSendState();}
 }
 // ---- Chat ----
 function chatLine(who,text){
@@ -1907,8 +1952,8 @@ $('chatInput').addEventListener('keydown',e=>{
 for(const b of document.querySelectorAll('[data-emote]'))b.onclick=()=>{mpPost({t:'e',e:b.dataset.emote});cheer();chatLine(settings.name||'Moi',b.textContent);};
 function renderMp(){
   const list=$('mpList');if(!list)return;
-  const rows=[`<div class="slot"><div><b>${(settings.name||'Opérateur').replace(/[<>&]/g,'')} (toi)</b><small>${money(economy.cash)} · ${fmt1(economy.rep)} ★ · jour ${economy.day.n}</small></div></div>`];
-  for(const p of MP.players.values())rows.push(`<div class="slot"><div><b>${String(p.name).replace(/[<>&]/g,'')}</b><small>${money(p.target.cash||0)} · ${fmt1(p.target.rep||0)} ★ · jour ${p.target.day||1}</small></div></div>`);
+  const rows=[`<div class="slot"><div><b>💶 Caisse commune : ${money(economy.cash)}</b><small>Économie partagée dans « ${MP.room.replace(/[<>&]/g,'')} »</small></div></div>`,`<div class="slot"><div><b>${(settings.name||'Opérateur').replace(/[<>&]/g,'')} (toi)</b><small>Opérateur connecté</small></div></div>`];
+  for(const p of MP.players.values())rows.push(`<div class="slot"><div><b>${String(p.name).replace(/[<>&]/g,'')}</b><small>Partage la caisse commune</small></div></div>`);
   list.innerHTML=MP.on?rows.join(''):'';
   $('chatHead').textContent=MP.on?'🌐 Salle « '+MP.room+' » · '+(MP.players.size+1)+' joueur(s) · Entrée pour écrire':'';
 }
