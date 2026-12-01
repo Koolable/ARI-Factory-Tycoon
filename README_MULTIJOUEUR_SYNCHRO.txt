@@ -1,51 +1,55 @@
-ARI FACTORY TYCOON — MISE A JOUR COOPERATIVE SYNCHRONISEE
-==========================================================
+ARI FACTORY TYCOON — MULTIJOUEUR SYNCHRONISÉ (V2, « hôte autoritaire »)
+=======================================================================
 
-Ce ZIP contient le jeu complet, avec index.html et jeu-operateur.html a la racine,
-plus le serveur Node dans multijoueur/serveur.js.
+CE QUI A ÉTÉ CORRIGÉ
+L'ancienne version faisait calculer l'économie par CHAQUE navigateur, puis envoyait des « différences »
+d'argent au serveur. Résultat : argent débité plusieurs fois (salaires, électricité…), achats rejetés
+(« Action simultanée »), commandes et bobines différentes d'un écran à l'autre.
 
-CE QUI EST PARTAGE PAR SALLE
-- Les joueurs, leurs positions, leurs apparences et le chat.
-- L'economie cooperative (caisse, achats, productions, commandes, ventes,
-  ameliorations, stock, salaires et compteurs).
-- L'etat de la bobine (longueur, vitesse, sens), et les commandes de machine.
-- La position du transpalette, les chargements/dechargements et les palettes.
-- Les objets mobiles de l'usine, les incidents et les evenements de machine.
-- Le camion, les lignes automatiques, les employes et leur progression economique.
+Désormais :
+- UN seul navigateur, l'HÔTE de la salle, fait tourner l'usine ET l'économie.
+- Les autres joueurs n'appliquent jamais leurs actions eux-mêmes : ils les envoient à l'hôte,
+  qui les exécute avec exactement le même code que dans la partie solo.
+- L'hôte diffuse l'état complet à tous : machine et bobine (8 fois/s), transpalette, palettes,
+  objets, incidents, puis toute l'économie (2 fois/s) : caisse, achats, améliorations, stock,
+  commandes, camion, lignes, personnel, missions, réputation, journées.
+- Les annonces (ventes, pannes, livraisons…) et le bilan de journée s'affichent chez tout le monde.
 
-L'hote de la salle effectue la simulation physique ; les autres voient son etat.
-Si l'hote quitte, le serveur choisit un nouvel hote parmi les joueurs restants.
-Lorsque le dernier joueur quitte une salle, elle est supprimee : la prochaine
-session repart de zero. Les parties solo restent stockees dans le navigateur
-et sont restaurees lorsque l'on quitte le multijoueur.
+ACTIONS SYNCHRONISÉES (faites par n'importe quel joueur)
+Pupitre (enrouler / arrêter / dérouler, vitesse, profil auto, guidage de bande, contrôles),
+réparation et entretien, kit de réparation, conduite du transpalette (un seul conducteur à la fois),
+prise / dépose / chargement / déchargement / réception / stock / expédition au camion,
+tous les achats de la boutique, téléphone (accepter / refuser / commander), gamme des lignes,
+missions (parcours, outils trouvés), dégâts de collision.
 
-IMPORTANT
-- Les tests syntaxiques JS et des echanges reseau avec deux clients sont passes.
-- Test reel de gameplay a deux navigateurs encore necessaire : collisions fines,
-  prises de commandes simultanees et interaction avec un transpalette en mouvement
-  peuvent demander des ajustements. Evitez de conduire le meme transpalette a deux.
-- Les salles sont en memoire : le redemarrage/veille de Render reinitialise l'etat.
-  Une base de donnees sera necessaire pour une sauvegarde permanente du cooperatif.
-- Les commandes partagees sont prevues pour une partie amicale, non pour un serveur
-  public resistant a la triche ou aux commandes malveillantes.
+ROBUSTESSE
+- Si l'hôte quitte la salle ou ne répond plus pendant 4 s (onglet fermé, PC en veille),
+  le serveur confie l'usine à un autre joueur actif, qui reprend à partir du dernier état.
+- Ouvrir le menu, la boutique ou le bilan de journée ne met plus l'usine en pause pour les autres.
+- La partie SOLO n'est jamais écrasée : elle est mise de côté à l'entrée et restaurée à la sortie.
+- Une nouvelle salle démarre avec une usine neuve. Une salle vide est supprimée.
 
-SUR GITHUB / RENDER
-- Gardez Root Directory : ARI_Factory_Tycoon_itchio si tous les fichiers
-  sont dans ce dossier GitHub.
-- Start Command : node multijoueur/serveur.js
-- Build Command : echo ready
-- Si le jeu original est deja sur GitHub : seuls jeu-operateur.js et
-  multijoueur/serveur.js ont ete modifies. Vous pouvez ne remplacer que ces deux
-  fichiers dans le dossier ARI_Factory_Tycoon_itchio.
-- Le ZIP complet est une archive de sauvegarde. Dans GitHub, n'envoyez pas le ZIP
-  lui-meme : envoyez les fichiers a l'interieur. GitHub web peut limiter les
-  fichiers de plus de 25 Mo ; la video presente dans le projet peut depasser
-  cette limite. Si elle est deja sur GitHub, ne la renvoyez pas.
+LIMITES
+- L'usine commune n'est pas sauvegardée durablement : redémarrage ou veille de Render = remise à zéro.
+- Pour une fluidité maximale, l'hôte doit garder la fenêtre du jeu visible (un onglet en arrière-plan
+  est ralenti par le navigateur ; au-delà de 4 s sans nouvelles, un autre joueur devient hôte).
+- Partie entre amis : pas de protection contre la triche.
 
-TEST CONSEILLE
-1. Ouvrir https://ari-factory-tycoon.onrender.com/jeu-operateur.html
-2. PC + telephone : rejoindre exactement la meme salle.
-3. Verifier que la rotation et le remplissage de la bobine sont identiques.
-4. Commander, prendre, charger, decharger et vendre une bobine.
-5. Verifier sur les deux appareils caisse, stocks, progres et livraison.
-6. Quitter la salle : la partie solo doit reapparaitre intacte.
+FICHIERS MODIFIÉS (à remplacer sur GitHub, dans ARI_Factory_Tycoon_itchio)
+- jeu-operateur.js
+- jeu-operateur.html   (nouvelles versions des scripts pour vider le cache)
+- multijoueur/serveur.js
+
+RENDER : aucun réglage à changer (Start Command : node multijoueur/serveur.js).
+Après le déploiement : Ctrl+F5 sur PC, rouvrir l'onglet sur téléphone, puis rejoindre la même salle.
+
+TEST EFFECTUÉ : deux navigateurs dans la même salle ; un achat fait par l'invité est exécuté par l'hôte
+et la caisse et la commande sont identiques sur les deux écrans ; le changement automatique d'hôte a été
+vérifié. Le pupitre, la conduite et le chargement passent par le même mécanisme mais n'ont pas été testés
+manuellement à deux.
+
+CORRECTIF « TRANSPALETTE OCCUPÉ »
+Un conducteur fantôme pouvait bloquer l'engin (« un autre joueur conduit déjà ») après qu'un joueur
+était parti ou avait rechargé la page en conduisant, surtout s'il était l'hôte. Désormais l'hôte libère
+automatiquement l'engin si le conducteur n'est plus connecté ou n'envoie plus rien pendant 3 s.
+Fichiers à remplacer : jeu-operateur.js et jeu-operateur.html.

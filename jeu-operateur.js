@@ -1919,6 +1919,7 @@ function ecoApply(data){
   if(reel.manualRpm!==null)reel.manualRpm=Math.min(reel.manualRpm,economy.maxRpm);
   if(ecoSig!==prev){applyEquipment();if(prev&&JSON.stringify(economy.style)!==JSON.stringify(JSON.parse(prev)[3]))applyPlayerLook();}
   phoneSig='';renderMp();if(shopOpen)updateShop();
+  refresh(); // affichage à jour même si l'onglet de l'invité est ralenti par le navigateur
 }
 function worldApply(w){
   if(!w||typeof w!=='object'||!w.reel||!w.handling)return;
@@ -1969,7 +1970,7 @@ function hostAct(m){
     switch(m.kind){
       case 'drive':{const h=a[0]||{};
         if(MP.driverId&&MP.driverId!==m.from)break; // un seul conducteur à la fois
-        MP.driverId=h.driving?m.from:null;
+        MP.driverId=h.driving?m.from:null;MP.driverSeen=Date.now();
         if(h.cart&&[h.cart.x,h.cart.z,h.cart.yaw].every(Number.isFinite))Object.assign(handling.cart,h.cart);
         handling.speed=Number.isFinite(h.speed)?h.speed:0;handling.turnRate=Number.isFinite(h.turnRate)?h.turnRate:0;
         if(h.driving&&handling.autopilot)endAuto();
@@ -2037,8 +2038,14 @@ function mpSendState(force){
     drv:handling.driving?1:0,veh:economy.vehicle,look:playerLook()};
   const k=JSON.stringify(s);if(!force&&k===MP.lastSent)return;MP.lastSent=k;mpPost(s);
 }
+// Conducteur fantôme (joueur parti, page rechargée, hôte remplacé) : l'engin est libéré.
+function releaseGhostDriver(){
+  const d=MP.driverId;if(!d)return;
+  const gone=d===MP.id?!handling.driving:(!MP.players.has(d)||Date.now()-(MP.driverSeen||0)>3000);
+  if(gone){MP.driverId=null;handling.speed=0;handling.turnRate=0;worldSend(false);}
+}
 function becomeHost(fresh){
-  MP.worldReady=true;MP.driverId=handling.driving?MP.id:null;
+  MP.worldReady=true;MP.driverId=handling.driving?MP.id:null;MP.driverSeen=Date.now();
   if(fresh){
     // Salle neuve : l'usine commune démarre à zéro (la partie solo n'y fuit pas).
     Object.assign(economy,new Tycoon.Economy());
@@ -2068,7 +2075,7 @@ function mpOnMessage(m){
   if(m.t==='day'){if(!mpIsHost()&&m.sum)showDay(m.sum);return;}
   if(m.t==='full'){mpStatus('La salle est pleine (8 joueurs maximum).');mpDisconnect(true);return;}
   if(m.t==='join'){chatLine('🌐',m.name+' a rejoint l’usine.');Sfx.play('sms');MP.lastSent='';if(mpIsHost())worldSend(true);return;}
-  if(m.t==='leave'){const p=MP.players.get(m.from);if(p){removeRemote(p);MP.players.delete(m.from);}if(mpIsHost()&&MP.driverId===m.from){MP.driverId=null;handling.speed=0;handling.turnRate=0;}chatLine('🌐',(m.name||'Un joueur')+' est parti.');renderMp();return;}
+  if(m.t==='leave'){const p=MP.players.get(m.from);if(p){removeRemote(p);MP.players.delete(m.from);}if(MP.driverId===m.from){MP.driverId=null;handling.speed=0;handling.turnRate=0;if(mpIsHost())worldSend(false);}chatLine('🌐',(m.name||'Un joueur')+' est parti.');renderMp();return;}
   const p=MP.players.get(m.from);
   if(m.t==='s'){if(!p)MP.players.set(m.from,makeRemote(m.from,m));else applyRemoteState(p,m);renderMp();return;}
   if(!p)return;
@@ -2130,6 +2137,7 @@ function mpTick(dt){
   MP.worldTimer-=dt;MP.ecoTimer-=dt;
   if(mpIsHost()){
     if(MP.rGuide&&Date.now()-MP.rGuide.at>1500)MP.rGuide=null;
+    releaseGhostDriver();
     if(MP.worldTimer<=0){MP.worldTimer=.12;const eco=MP.ecoTimer<=0;if(eco)MP.ecoTimer=.5;worldSend(eco);}
   }else{
     // Conducteur invité : il envoie la position de l'engin qu'il pilote.
