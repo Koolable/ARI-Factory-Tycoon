@@ -54,21 +54,23 @@ function openPanel(open){
   refresh();
 }
 function command(dir){
-  if(shopOpen||!panel||help||!mounted()||!reel.can(dir))return;
+  if(!MP.remoteAction&&(shopOpen||!panel||help)||!mounted()||!reel.can(dir))return;
   if(powerCut&&dir!==0){notify('⚡ Coupure de courant : attends le retour de l’électricité.','warn');Sfx.play('error');return;}
   if((economy.broken||economy.repair)&&dir!==0){notify(economy.broken?'⚠ Machine en panne : répare-la d’abord.':'Entretien en cours…','warn');Sfx.play('error');return;}
-  Sfx.play('click');press();reel.command(dir);modelView?.indicate(dir);worldAction('motor',{direction:dir});refresh();
+  if(guestAct('command',[dir])){Sfx.play('click');press();return;}
+  Sfx.play('click');press();reel.command(dir);modelView?.indicate(dir);refresh();
 }
 const dial=$('rpmDial');
 function manual(value){
-  if(!panel||help||!Number.isFinite(value))return;
+  if(!MP.remoteAction&&(!panel||help)||!Number.isFinite(value))return;
+  if(guestAct('manual',[value]))return;
   reel.manualRpm=Math.min(economy.maxRpm,Math.max(1,Math.round(value)));
   worldAction('rpm',{rpm:reel.manualRpm});refresh();
 }
 dial.oninput=()=>manual(Number(dial.value));
 $('rpmLess').onclick=()=>manual(Math.round(reel.setpoint)-1);
 $('rpmMore').onclick=()=>manual(Math.round(reel.setpoint)+1);
-$('rpmAuto').onclick=()=>{if(panel&&!help){reel.manualRpm=null;worldAction('rpm',{rpm:null});refresh();}};
+$('rpmAuto').onclick=()=>{if(panel&&!help){if(guestAct('rpmAuto'))return;reel.manualRpm=null;worldAction('rpm',{rpm:null});refresh();}};
 
 const requests=[
   {title:'Contrôle du marquage',detail:'Fais tourner la bobine entre 2 et 5 tr/min pendant 3 s.',low:2,high:5},
@@ -99,7 +101,7 @@ function updateRequests(dt){
   }
 }
 $('ackEvent').onclick=()=>{
-  if(panel&&!help&&activeRequest?.inspection&&!reel.moving){resolveRequest();refresh();}
+  if(panel&&!help&&activeRequest?.inspection&&!reel.moving){if(guestAct('ack'))return;resolveRequest();refresh();}
 };
 function displayRequest(){
   const show=!!activeRequest||noticeTime>0;
@@ -137,11 +139,13 @@ function refresh(){
   put('interact',!ready?'Chargement de l’atelier…':near()?'Utiliser le pupitre · E':'Pupitre à '+distance().toFixed(1).replace('.',',')+' m');
 }
 function handleAction(action){
-  if(shopOpen||panel||help||!ready||handling.transfer)return;
+  if(!MP.remoteAction&&(shopOpen||panel||help)||!ready||handling.transfer)return;
   footVelocity.x=footVelocity.z=0;if(action!=='grip')press();
+  if(action==='grip'&&MP.on&&!handling.driving&&MP.driverId&&MP.driverId!==MP.id){notify('Un autre joueur conduit déjà cet engin.','warn');return;}
+  if(action!=='grip'&&guestAct('handle',[action]))return;
   if(action==='grip'){
     handling.toggle(player,clearAt);input.clear();
-    if(MP.on){if(handling.driving)MP.driverId=MP.id;else if(MP.driverId===MP.id)MP.driverId=null;worldAction('drive',{driving:handling.driving,cart:{...handling.cart},speed:handling.speed,turnRate:handling.turnRate});}
+    if(mpIsHost()){MP.driverId=handling.driving?MP.id:null;if(handling.driving&&handling.autopilot)endAuto();}
   }else if(action==='place'){
     if(canPlace())handling.start('ground',reel);
   }else if(handling.location==='none'){
@@ -499,31 +503,32 @@ async function startup(){
   }catch(error){console.warn('Vue de dessus activée',error);fallback();}
 }
 function animate(now){
-  requestAnimationFrame(animate);if(!ready||(document.hidden&&!mpIsHost())){last=0;return;}
+  if(!animate.bg)requestAnimationFrame(animate);if(!ready||(document.hidden&&!animate.bg)){last=0;return;}
   const dt=last?Math.min(.5,Math.max(0,(now-last)/1000)):0;last=now;
   if(paused){if(renderer)draw3(0);return;}
   const steps=Math.ceil(dt*30),before=reel.direction;let changed=false;
   let gain=0;
-  const sim=!MP.on||mpIsHost();
+  const sim=!MP.on||mpIsHost(),hold=!MP.on&&(shopOpen||help);
   for(let i=0;i<steps;i++){
     if(sim||handling.driving){handling.tick(dt/steps);}
     walk(dt/steps);
-    if(sim){physicsEvents(dt/steps);if(mounted()&&reel.advance(dt/steps)){changed=true;gain+=economy.produce(reel.length);}if(!shopOpen)updateRequests(dt/steps);}
+    if(sim||handling.driving)physicsEvents(dt/steps);
+    if(sim){if(mounted()&&reel.advance(dt/steps)){changed=true;gain+=economy.produce(reel.length);}if(!hold)updateRequests(dt/steps);}
     // Les invités ne font jamais avancer localement l'état de la bobine.
     // La phase visuelle suit l'angle reçu de l'hôte, indépendamment du taux de production.
   }
   if(sim){
-    if(!shopOpen&&!help)handleLogistics(economy.tickLogistics(dt));
+    if(!hold)handleLogistics(economy.tickLogistics(dt));
     staffTick(dt);propsTick(dt);swayTick(dt);questTick(dt);guideTick(dt);eventTick(dt);
-    if(!shopOpen&&!help){machineTick(dt);handleLines(economy.lineTick(powerCut?0:dt,Reel.capacity));economy.payCharges(dt,mounted()?reel.rpm:0);dayTick();}
+    if(!hold){machineTick(dt);handleLines(economy.lineTick(powerCut?0:dt,Reel.capacity));economy.payCharges(dt,mounted()?reel.rpm:0);dayTick();}
     if(economy.order&&economy.order.eta>0){economy.order.eta=Math.max(0,economy.order.eta-dt);if(economy.order.eta===0){notify('Commande arrivée dans la zone bleue !');Sfx.play('arrive');persist();}}
   }
   swayTick(dt);courseTick(dt);toolsTick();soundTick(dt);mpTick(dt);
   updateLines(dt);
   phoneClock+=dt;if(phoneClock>.25){phoneClock=0;renderPhone();}
   const full=mounted()&&reel.percent===100;if(full&&!wasFull&&changed){questEvent('full');notify('Bobine pleine ! Arrête la machine et décharge-la.');Sfx.play('full');}wasFull=full;
-  if(sim&&!shopOpen)economy.playTime+=dt;Sfx.motor(mounted()?reel.rpm:0,economy.maxRpm);
-  income=dt>0?gain/dt:0;saveClock+=dt;if(saveClock>=2){checkGoals();tipTriggers();persist();saveClock=0;}
+  if(sim&&!hold)economy.playTime+=dt;Sfx.motor(mounted()?reel.rpm:0,economy.maxRpm);
+  income=dt>0?gain/dt:0;saveClock+=dt;if(saveClock>=2){if(sim)checkGoals();tipTriggers();persist();saveClock=0;}
   if(changed)modelView?.paint(reel);
   // L'animation 3D des invités utilise directement la phase de rotation reçue du serveur.
   // Un état partagé peut changer la vitesse sans changer assez la longueur pour repeindre le rouleau.
@@ -536,15 +541,17 @@ function animate(now){
   }
   if(now-mpVisualStatusAt>500){mpVisualStatusAt=now;mpVisualStatus();}
   if(before!==reel.direction)modelView?.indicate(reel.direction);
+  if(animate.bg)return;
   if(renderer)draw3(dt);else drawPlan();refresh();
 }
+setInterval(()=>{if(document.hidden&&mpIsHost()&&ready){animate.bg=true;try{animate(performance.now());}finally{animate.bg=false;}}},200);
 function persist(){
   // Save the last stable load location, plus all earnings and the credited high-water mark.
   const ok=MP.on?true:Tycoon.save({economy,length:reel.length,manualRpm:reel.manualRpm,player,cart:handling.cart,location:handling.location,ground:handling.ground});
-  if(MP.on)coopFlush();
   $('saveInfo').textContent=MP.on?'Économie commune synchronisée (temporaire sur Render)':ok?'Sauvegarde locale automatique':'Sauvegarde indisponible dans ce navigateur';
 }
 function notify(msg,kind=''){
+  try{if(mpIsHost()&&!MP.noMirror)mpPost({t:'note',msg,kind});}catch{}
   const box=$('tyNotice');box.hidden=false;
   const toast=document.createElement('div');toast.className='ty-toast '+kind;toast.textContent=msg;box.appendChild(toast);
   while(box.children.length>3)box.firstChild.remove();
@@ -567,6 +574,7 @@ function cargo(){
   return {mass:0,height:0};
 }
 function damage(loss,msg){
+  if(guestAct('damage',[loss,msg]))return;
   if(!(loss>.005))return;
   economy.quality=Math.max(.4,economy.quality-loss);
   notify('⚠ '+msg+' · −'+Math.round(loss*100)+' % de valeur','warn');Sfx.play('error');persist();
@@ -615,11 +623,11 @@ function applyEquipment(){
   if(modelView){modelView.roll.material.color.setHex(Tycoon.grades[economy.grade].color);modelView.belt.material.color.setHex(Tycoon.grades[economy.grade].color);const core=handling.rot?.getObjectByName("moyeu");if(core?.material?.color)core.material.color.setHex(economy.grade===0?0xa6afb2:Tycoon.grades[economy.grade].color);}
 }
 function canShip(auto=false){return ready&&(auto||(!help&&handling.driving))&&handling.location==='cart'&&!handling.transfer&&!handling.rolling&&!reel.moving&&reel.percent===100&&Math.hypot(handling.cart.x-dispatch.x,handling.cart.z-dispatch.z)<=1.05;}
-function ship(){if(shopOpen||panel||help)return;if(storeReel())return;if(!canShip())return;doShip();}
+function ship(){if(!MP.remoteAction&&(shopOpen||panel||help))return;if(guestAct('ship'))return;if(storeReel())return;if(!canShip())return;doShip();}
 function doShip(){const sale=economy.ship(reel.length),bonus=sale.price+sale.bonus;press();questEvent('ship',{sale});vipBonus(sale);handling.location='none';handling.ground=null;reel.length=0;reel.command(0,true);reel.update();modelView?.paint(reel);activeRequest=null;holdTime=0;timeToRequest=randomDelay();const st=sale.quality<.995?' (état '+Math.round(sale.quality*100)+' %)':'';
   if(sale.loaded){notify('🚚 Bobine chargée pour '+sale.order.client+' : +'+money(sale.price)+st+' · '+Math.min(sale.order.loaded,sale.order.qty)+'/'+sale.order.qty);Sfx.play('load');}
   else notify('Bobine vendue au négoce : +'+money(sale.price)+st+(economy.currentOrder?' · elle ne correspondait pas à la commande':''));
-  if(sale.done){confetti();cheer();mpPost({t:'deliv',client:sale.done.client,bonus:sale.bonus});notify('✅ Commande livrée à '+sale.done.client+' ! Prime : +'+money(sale.bonus),'goal');Sfx.play('bonus');setTimeout(()=>Sfx.play('truck'),600);}else Sfx.play('cash');phoneSig='';floatGain(bonus);checkGoals();worldAction('reel-handling',{world:worldSnapshot()});persist();refresh();}
+  if(sale.done){confetti();cheer();notify('✅ Commande livrée à '+sale.done.client+' ! Prime : +'+money(sale.bonus),'goal');Sfx.play('bonus');setTimeout(()=>Sfx.play('truck'),600);}else Sfx.play('cash');phoneSig='';floatGain(bonus);checkGoals();worldAction('reel-handling',{world:worldSnapshot()});persist();refresh();}
 $('shipReel').onclick=ship;
 function refreshTycoon(){
   const put=(id,t)=>{const el=$(id);if(el.textContent!==t)el.textContent=t;};
@@ -705,6 +713,7 @@ function card(kind,item,i){
 function buy(kind,i){
   const reason=equipReason(kind,i);
   if(reason){$('shopMessage').textContent=reason;Sfx.play('error');return;}
+  if(guestAct('buy',[kind,i])){$('shopMessage').textContent='Achat envoyé à l’hôte de la salle…';Sfx.play('click');return;}
   if(kind==='grade'){
     if(economy.buyReel(i)){const eta=economy.order.eta;$('shopMessage').textContent='Commande confirmée · arrivée '+(eta<1?'immédiate':'dans '+String(eta).replace('.',',')+' s')+' en zone bleue.';notify('Bobine commandée : '+Tycoon.grades[i].name);Sfx.play('click');}
   }else if(kind==='upgrade'){
@@ -797,7 +806,7 @@ function renderShop(){
   }
   setTimeout(()=>{lastBought=null;},50);
   shopTabSet(shopTab);
-  for(const b of document.querySelectorAll('[data-lg]'))b.onclick=()=>{const l=economy.lines[Number(b.dataset.lg)];l.grade=(l.grade+Number(b.dataset.d)+Tycoon.grades.length)%Tycoon.grades.length;Sfx.play('click');persist();renderShop();};
+  for(const b of document.querySelectorAll('[data-lg]'))b.onclick=()=>{if(guestAct('lineGrade',[Number(b.dataset.lg),Number(b.dataset.d)])){Sfx.play('click');return;}const l=economy.lines[Number(b.dataset.lg)];l.grade=(l.grade+Number(b.dataset.d)+Tycoon.grades.length)%Tycoon.grades.length;Sfx.play('click');persist();renderShop();};
   const c=economy.currentOrder;
   $('contractBox').innerHTML=`<div><span class="tier">TÉLÉPHONE · ARI LOGISTIQUE</span><b>${c?'Commande en cours : '+c.client+' · '+c.loaded+'/'+c.qty+' × '+Tycoon.grades[c.grade].name:'Aucune commande en cours'}</b><small>${economy.offers.length} offre${economy.offers.length>1?'s':''} en attente · ${economy.contractsDone} livrée${economy.contractsDone>1?'s':''} · ${economy.ordersFailed} perdue${economy.ordersFailed>1?'s':''}. Les clients appellent sur le téléphone (touche T).</small></div><button type="button" id="openPhone">📱 Ouvrir le téléphone</button>`;
   $('openPhone').onclick=()=>{toggleShop(false);togglePhone(true);};
@@ -859,6 +868,7 @@ function handleLogistics(events){
   if(events.length){persist();phoneSig='';}
 }
 function phoneAction(action,id){
+  if(action!=='tab'&&guestAct('phone',[action,id])){Sfx.play('click');return;}
   if(action==='accept'){if(economy.accept(id)){questEvent('accept');Sfx.play('cash');notify('Commande acceptée : charge le camion avant la fin du délai.');}else{Sfx.play('error');notify('Trois commandes en cours maximum.','warn');}}
   else if(action==='refuse'){if(economy.refuse(id))Sfx.play('click');}
   else if(action==='tab'){phoneTab=id;Sfx.play('click');}
@@ -1001,7 +1011,7 @@ function endAuto(){handling.autopilot=false;handling.speed=0;drv.task=null;drv.p
 function driverTick(dt){
   drv.horn=Math.max(0,drv.horn-dt);
   if(!economy.working('driver')||!ready){if(handling.autopilot)endAuto();staffStatus.driver=economy.staff.driver.hired?'En pause':'';return;}
-  if(handling.driving){if(handling.autopilot)endAuto();staffStatus.driver='Tu conduis l’engin : il te le laisse';return;}
+  if(handling.driving||(MP.on&&MP.driverId)){if(handling.autopilot)endAuto();staffStatus.driver='Un opérateur conduit l’engin : il le lui laisse';return;}
   if(handling.transfer){staffStatus.driver='Transfert de la bobine…';return;}
   if(!drv.task){
     const t=driverTask();if(!t){staffStatus.driver='Attend du travail';handling.autopilot=false;return;}
@@ -1041,7 +1051,7 @@ function arrive(){
   drv.task=null;drv.path=null;
 }
 function staffTick(dt){
-  if(shopOpen||help)return;
+  if(!MP.on&&(shopOpen||help))return;
   economy.payWages(dt);operatorTick(dt);buyerTick(dt);salesTick(dt);driverTick(dt);
 }
 // ---- Employés en 3D : squelette articulé, marche, gestes de travail ----
@@ -1210,6 +1220,7 @@ function machineTick(dt){
   if(economy.broken){smokeClock-=dt;if(smokeClock<=0){smokeClock=.35;dust(1.25,-.75,2,1.5,0x2b2f31);}}
 }
 function useRepairKit(){
+  if(guestAct('kit'))return;
   if(!economy.broken){notify('Pas de panne à réparer.');return;}
   if(!economy.items.repairkit){notify('Aucun kit de réparation : achète-en dans la boutique (Consommables).','warn');Sfx.play('error');return;}
   economy.items.repairkit--;economy.log('🧰 Kit express utilisé : '+economy.broken.name+'.');economy.broken=null;economy.repair=null;economy.wear=Math.min(economy.wear,25);
@@ -1226,6 +1237,7 @@ function refreshMaintenance(){
   btn.disabled=!!r||(b?economy.cash<b.cost||reel.moving:economy.wear<5||reel.moving||economy.cash<economy.serviceCost);
 }
 $('repairBtn').onclick=()=>{
+  if(guestAct('repair'))return;
   const ok=economy.broken?economy.startRepair():economy.startService();
   if(ok){Sfx.play('click');notify(economy.broken?'🔧 Réparation lancée : reste au pupitre (7 s).':'🛠️ Entretien lancé : reste au pupitre (4 s).');persist();}else Sfx.play('error');
   refresh();
@@ -1287,10 +1299,10 @@ function handleLines(events){
 }
 // ---- Journées : bilan, graphique, réputation ----
 function dayTick(){
-  if(Math.floor(economy.playTime/DAY)+1>economy.day.n){const sum=economy.closeDay();showDay(sum);questEvent('day',{sum});checkGoals();persist();}
+  if(Math.floor(economy.playTime/DAY)+1>economy.day.n){const sum=economy.closeDay();showDay(sum);mpPost({t:'day',sum});questEvent('day',{sum});checkGoals();persist();}
 }
 function showDay(s){
-  dayOpen=true;paused=true;input.clear();
+  dayOpen=true;paused=!MP.on;input.clear();
   const neg=v=>v>=.5?'−'+money(v):money(0);
   const row=(label,v,cls='')=>`<div class="drow ${cls}"><span>${label}</span><b>${v}</b></div>`;
   const dr=s.repEnd-s.repStart;
@@ -1308,7 +1320,7 @@ function drawDayChart(){
   h.forEach((d,i)=>{const x=i*bw+bw*.2,bh=(d.profit/maxP)*(H*.42);g.fillStyle=d.profit>=0?'#3fbf7a':'#e5483b';g.fillRect(x,d.profit>=0?mid-bh:mid,bw*.6,Math.abs(bh));g.fillStyle='#a9bcb5';g.font='11px system-ui';g.textAlign='center';g.fillText('J'+d.day,x+bw*.3,H-4);});
   g.strokeStyle='#ffc255';g.lineWidth=2.5;g.beginPath();h.forEach((d,i)=>{const x=i*bw+bw*.5,y=H*.9-(d.cash/maxC)*H*.8;i?g.lineTo(x,y):g.moveTo(x,y);});g.stroke();
 }
-$('dayNext').onclick=()=>{$('dayModal').hidden=true;dayOpen=false;paused=menuOpen;Sfx.play('click');notify('☀️ Début de la journée '+economy.day.n+'.');tip('day');};
+$('dayNext').onclick=()=>{$('dayModal').hidden=true;dayOpen=false;paused=menuOpen&&!MP.on;Sfx.play('click');notify('☀️ Début de la journée '+economy.day.n+'.');tip('day');};
 function gameClock(t=economy.playTime){const m=8*60+Math.floor((t%DAY)/DAY*600);return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
 // ---- Didacticiel : une bulle d'aide par nouveauté, une seule fois ----
 const TIPS={
@@ -1327,14 +1339,15 @@ const TIPS={
 };
 const tipQueue=[];
 function tip(id){
-  if(!TIPS[id]||economy.tips.includes(id)||tipQueue.includes(id))return;
+  if(!TIPS[id]||economy.tips.includes(id)||localTips.has(id)||tipQueue.includes(id))return;
   tipQueue.push(id);if(tipQueue.length===1)showTip();
 }
 function showTip(){
   const id=tipQueue[0];if(!id){$('coach').hidden=true;return;}
   $('coachTitle').textContent=TIPS[id][0];$('coachText').textContent=TIPS[id][1];$('coach').hidden=false;Sfx.play('sms');
 }
-$('coachOk').onclick=()=>{const id=tipQueue.shift();if(id&&!economy.tips.includes(id))economy.tips.push(id);persist();showTip();};
+const localTips=new Set();
+$('coachOk').onclick=()=>{const id=tipQueue.shift();if(id)localTips.add(id);if(id&&!economy.tips.includes(id))economy.tips.push(id);persist();showTip();};
 function tipTriggers(){
   if(economy.cash>=500)tip('staff');
   if(economy.cash>=6000)tip('lines');
@@ -1353,7 +1366,7 @@ function applySettings(){
 }
 function toggleMenu(on=!menuOpen){
   if(dayOpen)return;
-  menuOpen=on;paused=on;input.clear();$('menu').hidden=!on;
+  menuOpen=on;paused=on&&!MP.on;input.clear();$('menu').hidden=!on;
   if(on){if(shopOpen)toggleShop(false);if(phoneOpen)togglePhone(false);menuTab('game');Sfx.play('click');}
 }
 function menuTab(tab){
@@ -1583,7 +1596,7 @@ function courseTick(dt){
   course.t+=dt;
   const cp=course.cps[course.next];
   if(Math.hypot(player.x-cp.x,player.z-cp.z)<.62){course.next++;Sfx.play('checkpoint');
-    if(course.next>=course.cps.length){const t=course.t,h=course.hits;course.running=false;notify('🏁 Parcours terminé en '+fmt1(t)+' s · '+h+' plot'+(h>1?'s':'')+' renversé'+(h>1?'s':''),'goal');recordCourse(t,h);questEvent('course',{t,hits:h});setTimeout(resetCourse,1500);}}
+    if(course.next>=course.cps.length){const t=course.t,h=course.hits;course.running=false;notify('🏁 Parcours terminé en '+fmt1(t)+' s · '+h+' plot'+(h>1?'s':'')+' renversé'+(h>1?'s':''),'goal');if(!guestAct('course',[t,h])){recordCourse(t,h);questEvent('course',{t,hits:h});}setTimeout(resetCourse,1500);}}
   if(course.t>90){notify('⌛ Parcours abandonné (plus de 90 s).','warn');resetCourse();}
 }
 function updateCourseVisuals(){
@@ -1613,6 +1626,7 @@ function toolsTick(){
     const g=toolMeshes[i];if(!g)return;const got=mask&(1<<i);g.visible=on&&!got;if(!g.visible)return;
     g.rotation.y=t*2;g.position.y=tool.y+Math.sin(t*3+i)*.05;
     if(Math.hypot(player.x-tool.x,player.z-tool.z)<.55&&(!tool.high||player.y>.2)){
+      if(mpGuest()){if(!MP.sentTools.has(i)){MP.sentTools.add(i);guestAct('tool',[i]);Sfx.play('pickup');notify('🔧 Trouvé : '+tool.name+' !');}return;}
       economy.quest.mask=mask|(1<<i);Sfx.play('pickup');notify('🔧 Trouvé : '+tool.name+' !');dust(tool.x,tool.z,6,tool.y,0x9fe9ff);questEvent('collect');
     }
   });
@@ -1647,6 +1661,7 @@ function completeQuest(){
   persist();refreshQuest();
 }
 function questEvent(ev,data={}){
+  if(mpGuest()&&!MP.remoteAction)return; // les missions communes avancent chez l'hôte
   const q=quest();if(!q)return;
   if(ev==='ship'){
     const s=data.sale;
@@ -1689,7 +1704,7 @@ function renderQuests(){
   });
   $('questList').innerHTML=h+recordsHtml();
 }
-function toggleQuests(on=$('questModal').hidden){if(dayOpen||menuOpen)return;$('questModal').hidden=!on;paused=on;if(on){renderQuests();Sfx.play('click');}}
+function toggleQuests(on=$('questModal').hidden){if(dayOpen||menuOpen)return;$('questModal').hidden=!on;paused=on&&!MP.on;if(on){renderQuests();Sfx.play('click');}}
 $('questBtn').onclick=()=>toggleQuests();$('questClose').onclick=()=>toggleQuests(false);
 // ---------- Animations supplémentaires du joueur ----------
 const extra={cheer:0,press:0,idle:0,act:null,actT:0,lastYaw:0,bank:0};
@@ -1866,152 +1881,135 @@ function soundTick(dt){
   clankT-=dt;if(clankT<=0){clankT=4+Math.random()*7;if(settings.ambient!==false)Sfx.play('clank');}
   beepT-=dt;if(handling.speed<-.05&&(handling.driving||handling.autopilot)&&beepT<=0){beepT=.6;Sfx.play('beep');}
 }
-// ===================== Multijoueur : présence partagée, chat, émotes =====================
-const MP={on:false,room:'ARI',id:Math.random().toString(36).slice(2,10),es:null,players:new Map(),sendT:0,lastSent:'',
-  coopVersion:-1,coopBase:null,coopBusy:false,coopTimer:0,soloBackup:null,host:null,worldVersion:0,worldTimer:0,worldReady:false,remoteAction:false,driverId:null,remoteAngle:null,remoteRpm:0,remoteAt:0};
+// ===================== Multijoueur : usine commune, l'hôte fait autorité =====================
+// Principe : UN seul navigateur (l'hôte) simule l'usine ET l'économie. Les invités n'appliquent jamais
+// leurs actions localement : ils les envoient à l'hôte (« act »), qui les exécute avec le même code,
+// puis diffuse l'état complet (monde ~8 fois/s, économie 2 fois/s). Plus de conflits ni de doubles débits.
+const MP={on:false,room:'ARI',id:Math.random().toString(36).slice(2,10),es:null,players:new Map(),sendT:0,lastSent:'',lastBeat:0,
+  soloBackup:null,host:null,worldVersion:0,worldTimer:0,ecoTimer:0,worldReady:false,remoteAction:false,driverId:null,
+  remoteAngle:null,remoteRpm:0,remoteAt:0,rGuide:null,lastGuide:'',noMirror:false,sentTools:new Set()};
 const coopClone=x=>JSON.parse(JSON.stringify(x));
-// État physique commun : la simulation est effectuée par UN seul navigateur (hôte de salle).
-// Tous les autres joueurs reçoivent les mêmes objets/machines, sans produire deux fois.
 function mpIsHost(){return MP.on&&MP.host===MP.id;}
+function mpGuest(){return MP.on&&!mpIsHost();}
+// Un invité transmet son action à l'hôte au lieu de l'appliquer. Renvoie true si l'action a été transmise.
+function guestAct(kind,args=[]){
+  if(!MP.on||mpIsHost()||MP.remoteAction)return false;
+  if(!MP.worldReady){notify('Synchronisation en cours… réessaie dans un instant.','warn');return true;}
+  mpPost({t:'act',kind,args});return true;
+}
+function worldAction(){} // ancien relais, remplacé par l'état diffusé par l'hôte
+function coopFlush(){}
 function worldSnapshot(){
   return {
     reel:{length:reel.length,angle:reel.angle,rpm:reel.rpm,direction:reel.direction,manualRpm:reel.manualRpm},
-    handling:{cart:{...handling.cart},location:handling.location,
-      ground:handling.ground?{...handling.ground}:null,
-      transfer:handling.transfer?{...handling.transfer}:null,
-      speed:handling.speed,turnRate:handling.turnRate,
-      driverId:MP.driverId||null},
-    props:props.map(p=>({x:p.x,z:p.z,vx:p.vx,vz:p.vz,a:p.a,va:p.va,tipped:p.tipped,tip:p.tip,tipDir:p.tipDir})),
+    handling:{cart:{...handling.cart},location:handling.location,ground:handling.ground?{...handling.ground}:null,
+      transfer:handling.transfer?{...handling.transfer}:null,speed:handling.speed,turnRate:handling.turnRate,
+      autopilot:!!handling.autopilot,driverId:MP.driverId||null},
+    props:props.map(p=>({x:+p.x.toFixed(3),z:+p.z.toFixed(3),vx:+p.vx.toFixed(3),vz:+p.vz.toFixed(3),a:+p.a.toFixed(3),va:+p.va.toFixed(3),tipped:p.tipped,tip:p.tip,tipDir:p.tipDir})),
     machine:{powerCut,activeRequest,holdTime,noticeTime,timeToRequest,completed,guide:{off:guide.off,v:guide.v,cd:guide.cd},event:{next:evt.next,cur:evt.cur,t:evt.t}},
     at:Date.now()
   };
+}
+// Applique l'économie de l'hôte : reconstruite et validée par Economy.restore (aucun champ oublié).
+let ecoSig='';
+function ecoApply(data){
+  if(!data||typeof data!=='object')return;
+  const prev=ecoSig,fresh=new Tycoon.Economy();fresh.restore(data);Object.assign(economy,fresh);
+  ecoSig=JSON.stringify([economy.motor,economy.vehicle,economy.grade,economy.style,economy.levels]);
+  if(reel.manualRpm!==null)reel.manualRpm=Math.min(reel.manualRpm,economy.maxRpm);
+  if(ecoSig!==prev){applyEquipment();if(prev&&JSON.stringify(economy.style)!==JSON.stringify(JSON.parse(prev)[3]))applyPlayerLook();}
+  phoneSig='';renderMp();if(shopOpen)updateShop();
 }
 function worldApply(w){
   if(!w||typeof w!=='object'||!w.reel||!w.handling)return;
   const r=w.reel,h=w.handling;
   if(Number.isFinite(r.length)&&r.length>=0&&r.length<=Reel.capacity){
-    const oldAngle=reel.angle, oldRpm=reel.rpm;
+    const oldLen=reel.length;
     reel.length=r.length;
     if(Number.isFinite(r.rpm)&&Math.abs(r.rpm)<=150)reel.rpm=r.rpm;
     if([-1,0,1].includes(r.direction))reel.direction=r.direction;
     reel.manualRpm=r.manualRpm===null?null:Number.isFinite(r.manualRpm)?r.manualRpm:reel.manualRpm;
     reel.update();
-    // Angle absolu de la machine hôte, indépendant de la simulation client.
-    MP.remoteAngle=Number.isFinite(r.angle)?r.angle:reel.angle;
-    MP.remoteRpm=reel.rpm;
-    MP.remoteAt=Date.now();
-    // La phase de rotation dépend de l'angle, pas d'un seuil de 5 mm de bande.
-    // Sinon la bobine reste visuellement figée à faible vitesse chez les invités.
-    if(Math.abs(oldAngle-reel.angle)>1e-8||Math.abs(oldRpm-reel.rpm)>1e-8||Math.abs(reel.angle-MP.remoteAngle)>1e-8)modelView?.paint(reel);
+    MP.remoteAngle=Number.isFinite(r.angle)?r.angle:reel.angle;MP.remoteRpm=reel.rpm;MP.remoteAt=Date.now();
+    if(Math.abs(oldLen-reel.length)>1e-6)modelView?.paint(reel);
     modelView?.indicate(reel.direction);
   }
-  if(['none','machine','cart','ground'].includes(h.location))handling.location=h.location;
-  if(h.cart&&[h.cart.x,h.cart.z,h.cart.yaw].every(Number.isFinite))Object.assign(handling.cart,h.cart);
-  if(h.ground&&[h.ground.x,h.ground.z,h.ground.yaw].every(Number.isFinite))handling.ground={...h.ground};
-  else handling.ground=null;
-  handling.transfer=h.transfer&&['cart','ground','machine'].includes(h.transfer.to)?{...h.transfer}:null;
-  if(Number.isFinite(h.speed))handling.speed=h.speed;
-  if(Number.isFinite(h.turnRate))handling.turnRate=h.turnRate;
   MP.driverId=h.driverId||null;
-  // Chaque joueur garde ses propres touches et son personnage ; l'engin physique est unique.
-  if(MP.driverId!==MP.id)handling.driving=false;
+  const iDrive=MP.driverId===MP.id;
+  // Le conducteur garde la main sur la position de l'engin (prédiction locale) ; tout le reste vient de l'hôte.
+  if(!iDrive){
+    if(h.cart&&[h.cart.x,h.cart.z,h.cart.yaw].every(Number.isFinite))Object.assign(handling.cart,h.cart);
+    if(Number.isFinite(h.speed))handling.speed=h.speed;if(Number.isFinite(h.turnRate))handling.turnRate=h.turnRate;
+    if(handling.driving){handling.driving=false;notify('Un autre joueur a pris l’engin.','warn');}
+  }
+  if(['none','machine','cart','ground'].includes(h.location))handling.location=h.location;
+  handling.ground=h.ground&&[h.ground.x,h.ground.z,h.ground.yaw].every(Number.isFinite)?{...h.ground}:null;
+  handling.transfer=h.transfer&&['cart','ground','machine'].includes(h.transfer.to)&&['cart','ground','machine'].includes(h.transfer.from)?{...h.transfer}:null;
+  handling.autopilot=!!h.autopilot;
   if(Array.isArray(w.props))w.props.slice(0,props.length).forEach((a,i)=>{
     const p=props[i];if(!p||![a.x,a.z,a.vx,a.vz,a.a,a.va].every(Number.isFinite))return;
     Object.assign(p,{x:a.x,z:a.z,vx:a.vx,vz:a.vz,a:a.a,va:a.va,tipped:!!a.tipped,tip:Number(a.tip)||0,tipDir:Number(a.tipDir)||0});
   });
   if(w.machine){const m=w.machine;
     powerCut=!!m.powerCut;activeRequest=m.activeRequest||null;
-    if(m.guide){for(const k of ['off','v','cd'])if(Number.isFinite(m.guide[k]))guide[k]=m.guide[k];}
+    if(m.guide)for(const k of ['off','v','cd'])if(Number.isFinite(m.guide[k]))guide[k]=m.guide[k];
     if(m.event){evt.cur=m.event.cur||null;if(Number.isFinite(m.event.next))evt.next=m.event.next;if(Number.isFinite(m.event.t))evt.t=m.event.t;}
-    for(const k of ['holdTime','noticeTime','timeToRequest','completed'])if(Number.isFinite(m[k])){
-      if(k==='holdTime')holdTime=m[k];if(k==='noticeTime')noticeTime=m[k];
-      if(k==='timeToRequest')timeToRequest=m[k];if(k==='completed')completed=m[k];
-    }
+    if(Number.isFinite(m.holdTime))holdTime=m.holdTime;if(Number.isFinite(m.noticeTime))noticeTime=m.noticeTime;
+    if(Number.isFinite(m.timeToRequest))timeToRequest=m.timeToRequest;if(Number.isFinite(m.completed))completed=m.completed;
   }
-  refresh();
 }
-function worldSend(){if(mpIsHost()&&MP.worldReady)mpPost({t:'world',world:worldSnapshot()});}
-// Action optimiste d'un autre opérateur, appliquée par l'hôte puis relayée à la salle.
-function worldAction(kind,payload={}){
-  if(!MP.on||MP.remoteAction)return;
-  if(mpIsHost()){worldSend();return;}
-  mpPost({t:'world-action',kind,payload});
-}
-function worldHandleAction(m){
+function worldSend(withEco){if(mpIsHost()&&MP.worldReady)mpPost({t:'world',world:worldSnapshot(),eco:withEco?coopClone(economy):undefined});}
+// L'hôte exécute l'action d'un invité comme si elle venait de lui.
+function asDriver(fn){const d=handling.driving;handling.driving=true;try{fn();}finally{handling.driving=d;}}
+function hostAct(m){
   if(!mpIsHost()||!m||typeof m.kind!=='string')return;
+  const a=Array.isArray(m.args)?m.args:[];
   MP.remoteAction=true;
   try{
-    if(m.kind==='motor'&&[-1,0,1].includes(m.payload?.direction)){
-      reel.command(m.payload.direction);modelView?.indicate(reel.direction);
-    }else if(m.kind==='rpm'){
-      const v=m.payload?.rpm;
-      if(v===null)reel.manualRpm=null;
-      else if(Number.isFinite(v))reel.manualRpm=Math.max(1,Math.min(economy.maxRpm,Math.round(v)));
-    }else if(m.kind==='reel-handling'){
-      // Les autres opérateurs peuvent charger, décharger, déposer, réceptionner et expédier.
-      // Leurs manipulations physiques sont relayées, puis validées par la salle.
-      const w=m.payload?.world;if(w&&w.handling&&w.reel){
-        const currentDriver=MP.driverId;worldApply({reel:w.reel,handling:w.handling});MP.driverId=currentDriver;
-      }
-    }else if(m.kind==='drive'){
-      const h=m.payload||{};
-      if(!MP.driverId||MP.driverId===m.from){
+    switch(m.kind){
+      case 'drive':{const h=a[0]||{};
+        if(MP.driverId&&MP.driverId!==m.from)break; // un seul conducteur à la fois
         MP.driverId=h.driving?m.from:null;
         if(h.cart&&[h.cart.x,h.cart.z,h.cart.yaw].every(Number.isFinite))Object.assign(handling.cart,h.cart);
-        handling.speed=Number.isFinite(h.speed)?h.speed:0;
-        handling.turnRate=Number.isFinite(h.turnRate)?h.turnRate:0;
-        // Le véhicule appartient temporairement au conducteur, pas à l'hôte.
-        handling.driving=MP.driverId===MP.id;
-      }
+        handling.speed=Number.isFinite(h.speed)?h.speed:0;handling.turnRate=Number.isFinite(h.turnRate)?h.turnRate:0;
+        if(h.driving&&handling.autopilot)endAuto();
+        break;}
+      case 'command':command(a[0]);break;
+      case 'manual':manual(Number(a[0]));break;
+      case 'rpmAuto':reel.manualRpm=null;break;
+      case 'handle':if(MP.driverId===m.from)asDriver(()=>handleAction(a[0]));break;
+      case 'ship':if(MP.driverId===m.from)asDriver(()=>ship());break;
+      case 'buy':if(lists[a[0]])buy(a[0],Number(a[1]));break;
+      case 'lineGrade':{const l=economy.lines[Number(a[0])];if(l){l.grade=(l.grade+Math.sign(Number(a[1]))+Tycoon.grades.length)%Tycoon.grades.length;}break;}
+      case 'phone':if(['accept','refuse','buy'].includes(a[0]))phoneAction(a[0],Number(a[1]));break;
+      case 'repair':$('repairBtn').onclick();break;
+      case 'kit':useRepairKit();break;
+      case 'ack':if(activeRequest?.inspection&&!reel.moving)resolveRequest();break;
+      case 'guide':MP.rGuide={l:!!a[0],r:!!a[1],at:Date.now()};break;
+      case 'damage':if(Number.isFinite(a[0]))damage(Math.min(.3,a[0]),String(a[1]||''));break;
+      case 'course':recordCourse(Number(a[0]),Number(a[1]));questEvent('course',{t:Number(a[0]),hits:Number(a[1])});break;
+      case 'tool':{const i=Number(a[0]);if(TOOLS[i]&&!(economy.quest.mask&(1<<i))){economy.quest.mask|=(1<<i);questEvent('collect');}break;}
+      case 'quest':if(typeof a[0]==='string')questEvent(a[0],a[1]||{});break;
     }
-  }finally{MP.remoteAction=false;worldSend();}
-}
-
-const coopSame=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const coopDeltas=new Set(['cash','earned','shipped','contractsDone','checksDone','meters','playTime','bestSale']);
-const coopFields=['motor','grade','ownedMotor','ownedVehicle','vehicle','levels','order','peak','quality','stock','lines','staff','rep','wear','broken','repair','orders','offers','truck','nextOfferIn','orderSeq','ordersFailed','day','wages','quest','items','boost','done','bestGrade','history','messages','cosmetics','style','tips','records'];
-function coopSetState(s,v){
-  if(!s||!Number.isInteger(v))return;
-  MP.coopVersion=v;MP.coopBase=coopClone(s);
-  Object.assign(economy,coopClone(s));
-  if(reel.manualRpm!==null)reel.manualRpm=Math.min(reel.manualRpm,economy.maxRpm);
-  applyEquipment();refresh();renderMp();
-}
-function coopPatch(base,now){
-  const patch={};
-  for(const k of coopDeltas){const d=(Number(now[k])||0)-(Number(base[k])||0);if(Math.abs(d)>1e-7)patch[k]=Math.round(d*1e6)/1e6;}
-  for(const k of coopFields)if(!coopSame(now[k],base[k]))patch[k]=now[k];
-  return patch;
-}
-async function coopFlush(){
-  if(!MP.on||MP.coopBusy||!MP.coopBase||MP.coopVersion<0)return;
-  const current=coopClone(economy),patch=coopPatch(MP.coopBase,current);
-  if(!Object.keys(patch).length)return;
-  MP.coopBusy=true;
-  try{
-    const r=await fetch(`/mp/send?room=${encodeURIComponent(MP.room)}&id=${MP.id}`,{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({t:'coop-patch',v:MP.coopVersion,patch})});
-    if(!r.ok&&r.status!==409)mpStatus('⚠ Synchronisation de la caisse interrompue.');
-  }catch{mpStatus('⚠ Connexion perdue : les achats ne sont pas synchronisés.');}
-  finally{MP.coopBusy=false;}
+  }catch(e){console.warn('Action multijoueur ignorée',m.kind,e);}
+  finally{MP.remoteAction=false;}
+  worldSend(true);
 }
 const mpStatus=t=>{const e=$('mpStatus');if(e)e.textContent=t;};
 async function mpConnect(){
   if(!location.protocol.startsWith('http')){mpStatus('Pour jouer à plusieurs, lance le serveur (node multijoueur/serveur.js) puis ouvre le jeu par l’adresse qu’il affiche (http://…).');Sfx.play('error');return;}
   try{const r=await fetch('/mp/ping',{cache:'no-store'});if(!r.ok)throw 0;}catch{mpStatus('Serveur multijoueur introuvable. Lance : node multijoueur/serveur.js');Sfx.play('error');return;}
-  // Conserver la progression SOLO AVANT de basculer vers l'économie de la salle.
-  // La caisse coop n'est jamais écrite dans la sauvegarde solo.
+  // La partie SOLO est mise de côté : l'usine commune ne l'écrase jamais.
   if(MP.on)mpDisconnect(true);
   const soloSnapshot=coopClone(snapshot());
-  const savedSolo=Tycoon.save(soloSnapshot);
-  if(!savedSolo){mpStatus('⚠ Sauvegarde solo indisponible : vérifie que le stockage du navigateur est autorisé.');return;}
+  if(!Tycoon.save(soloSnapshot)){mpStatus('⚠ Sauvegarde solo indisponible : vérifie que le stockage du navigateur est autorisé.');return;}
   MP.soloBackup=soloSnapshot;
   MP.room=($('mpRoom').value||'ARI').trim().slice(0,24)||'ARI';settings.mpRoom=MP.room;
   const nm=$('mpName').value.trim().slice(0,18);if(nm)settings.name=nm;applySettings();
+  Object.assign(MP,{on:true,lastSent:'',host:null,remoteAngle:null,remoteAt:0,remoteRpm:0,worldReady:false,driverId:null,rGuide:null,sentTools:new Set()});
+  handling.driving=false;handling.autopilot=false;
   MP.es=new EventSource(`/mp/events?room=${encodeURIComponent(MP.room)}&id=${MP.id}&name=${encodeURIComponent(settings.name||'Opérateur')}`);
-  MP.on=true;MP.lastSent='';MP.host=null;MP.remoteAngle=null;MP.remoteAt=0;MP.remoteRpm=0;MP.worldReady=false;MP.driverId=null;MP.coopBase=null;MP.coopVersion=-1;MP.coopTimer=0;
-  MP.es.onmessage=e=>{try{mpOnMessage(JSON.parse(e.data));}catch{}};
+  MP.es.onmessage=e=>{try{mpOnMessage(JSON.parse(e.data));}catch(err){console.warn(err);}};
   MP.es.onerror=()=>mpStatus('Connexion perdue… nouvelle tentative automatique.');
   MP.es.onopen=()=>{mpStatus('Connecté à la salle « '+MP.room+' ».');notify('🌐 Connecté à la salle « '+MP.room+' » : tes amis peuvent te rejoindre.');Sfx.play('arrive');MP.lastSent='';};
   $('chat').hidden=false;renderMp();
@@ -2020,74 +2018,62 @@ function mpDisconnect(silent){
   if(MP.es){MP.es.close();MP.es=null;}const was=MP.on;MP.on=false;
   for(const p of MP.players.values())removeRemote(p);MP.players.clear();$('chat').hidden=true;
   if(was&&MP.soloBackup){
-    const solo=MP.soloBackup;
-    Object.assign(economy,coopClone(solo.economy));
+    const solo=MP.soloBackup,fresh=new Tycoon.Economy();fresh.restore(solo.economy);Object.assign(economy,fresh);
     reel.length=solo.length;reel.manualRpm=solo.manualRpm;reel.rpm=0;reel.direction=0;
     if(solo.player)Object.assign(player,solo.player);
     handling.driving=false;handling.autopilot=false;handling.transfer=null;handling.speed=0;handling.turnRate=0;
     if(solo.cart)Object.assign(handling.cart,coopClone(solo.cart));
-    if(solo.location)handling.location=solo.location;
-    if(solo.ground)handling.ground=coopClone(solo.ground);
+    if(solo.location)handling.location=solo.location;handling.ground=solo.ground?coopClone(solo.ground):null;
     handling.setVehicle(Tycoon.vehicles[economy.vehicle],economy.vehicle);
-    reel.update();applyEquipment();MP.soloBackup=null;
-    Tycoon.save(coopClone(solo)); // Confirmer que la sauvegarde solo reste intacte.
-    refresh();
+    reel.update();modelView?.paint(reel);applyEquipment();applyPlayerLook();MP.soloBackup=null;
+    Tycoon.save(coopClone(solo));refresh();
   }
-  MP.coopBase=null;MP.coopVersion=-1;MP.host=null;MP.driverId=null;MP.remoteAngle=null;MP.worldReady=false;
+  Object.assign(MP,{host:null,driverId:null,remoteAngle:null,worldReady:false,rGuide:null});
   if(!silent&&was){mpStatus('Hors ligne : ta partie solo est restaurée.');notify('🌐 Partie solo restaurée.');}renderMp();
 }
-function mpPost(msg){if(!MP.on)return;fetch(`/mp/send?room=${encodeURIComponent(MP.room)}&id=${MP.id}`,{method:'POST',body:JSON.stringify(msg),keepalive:true}).catch(()=>{});}
-function mpSendState(){
+function mpPost(msg){if(!MP.on)return;fetch(`/mp/send?room=${encodeURIComponent(MP.room)}&id=${MP.id}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(msg),keepalive:JSON.stringify(msg).length<60000}).catch(()=>{});}
+function mpSendState(force){
   const s={t:'s',name:settings.name||'Opérateur',x:+player.x.toFixed(2),z:+player.z.toFixed(2),y:+player.y.toFixed(2),yaw:+player.yaw.toFixed(2),
-    drv:handling.driving?1:0,cx:+handling.cart.x.toFixed(2),cz:+handling.cart.z.toFixed(2),cy:+handling.cart.yaw.toFixed(2),veh:economy.vehicle,
-    vc:styleVal('cart')??Tycoon.vehicles[economy.vehicle].color,load:handling.location==='cart'?economy.grade:-1,look:playerLook(),
-    cash:Math.round(economy.cash),rep:+economy.rep.toFixed(1),day:economy.day.n};
-  const k=JSON.stringify(s);if(k===MP.lastSent)return;MP.lastSent=k;mpPost(s);
+    drv:handling.driving?1:0,veh:economy.vehicle,look:playerLook()};
+  const k=JSON.stringify(s);if(!force&&k===MP.lastSent)return;MP.lastSent=k;mpPost(s);
+}
+function becomeHost(fresh){
+  MP.worldReady=true;MP.driverId=handling.driving?MP.id:null;
+  if(fresh){
+    // Salle neuve : l'usine commune démarre à zéro (la partie solo n'y fuit pas).
+    Object.assign(economy,new Tycoon.Economy());
+    reel.length=0;reel.rpm=0;reel.direction=0;reel.manualRpm=null;reel.update();
+    Object.assign(handling.cart,{x:4.55,z:-4.3,yaw:Math.PI});
+    Object.assign(handling,{location:'machine',ground:null,transfer:null,driving:false,autopilot:false,speed:0,turnRate:0});
+    MP.driverId=null;modelView?.paint(reel);applyEquipment();applyPlayerLook();
+  }
+  worldSend(true);
 }
 function mpOnMessage(m){
   if(m.t==='host'){
-    MP.host=m.id;MP.worldReady=!!m.hasWorld;
-    if(mpIsHost()){
-      if(!m.hasWorld){
-        // Salle neuve : départ à zéro, aucun état de la sauvegarde solo ne fuit dans le coop.
-        reel.length=0;reel.rpm=0;reel.direction=0;reel.manualRpm=null;reel.update();
-        Object.assign(handling.cart,{x:4.55,z:-4.3,yaw:Math.PI});
-        handling.location='machine';handling.ground=null;handling.transfer=null;handling.driving=false;
-        handling.speed=0;handling.turnRate=0;MP.driverId=null;
-        modelView?.paint(reel);applyEquipment();
-      }
-      MP.worldReady=true;worldSend();
-    }
+    const was=mpIsHost();MP.host=m.id;
+    if(mpIsHost()&&!was){becomeHost(!m.hasWorld);if(m.hasWorld)notify('🌐 Tu es maintenant l’hôte : ton navigateur fait tourner l’usine commune.');}
+    else if(!mpIsHost())MP.worldReady=!!m.hasWorld;
     renderMp();return;
   }
   if(m.t==='world'){
-    if(!mpIsHost()){
-      MP.worldReady=true;MP.worldVersion=m.v||0;
-      // Ignore les échos quand tu conduis l'engin ; l'hôte continue de faire autorité sur les autres objets.
-      const w=m.world;
-      if(handling.driving&&MP.driverId===MP.id&&w?.handling){
-        const local={cart:{...handling.cart},speed:handling.speed,turnRate:handling.turnRate};
-        worldApply(w);Object.assign(handling.cart,local.cart);handling.speed=local.speed;handling.turnRate=local.turnRate;handling.driving=true;
-      }else worldApply(w);
-    }
+    if(mpIsHost())return;
+    MP.worldReady=true;MP.worldVersion=m.v||0;
+    if(m.eco)ecoApply(m.eco);
+    worldApply(m.world);
     return;
   }
-  if(m.t==='world-action'){worldHandleAction(m);return;}
-  if(m.t==='coop-state'||m.t==='coop-conflict'){
-    if(MP.coopBusy&&m.t==='coop-state'&&m.from!==MP.id)return;
-    coopSetState(m.economy,m.v);
-    if(m.t==='coop-conflict')notify('⚠ Action simultanée : état commun actualisé. Réessaie ton achat.','warn');
-    return;
-  }
+  if(m.t==='act'){hostAct(m);return;}
+  if(m.t==='note'){if(!mpIsHost()){MP.noMirror=true;notify(m.msg,m.kind||'');MP.noMirror=false;if(m.kind==='goal')confetti(30);}return;}
+  if(m.t==='day'){if(!mpIsHost()&&m.sum)showDay(m.sum);return;}
   if(m.t==='full'){mpStatus('La salle est pleine (8 joueurs maximum).');mpDisconnect(true);return;}
-  if(m.t==='join'){chatLine('🌐',m.name+' a rejoint l’usine.');Sfx.play('sms');MP.lastSent='';return;}
-  if(m.t==='leave'){const p=MP.players.get(m.from);if(p){removeRemote(p);MP.players.delete(m.from);}chatLine('🌐',(m.name||'Un joueur')+' est parti.');renderMp();return;}
+  if(m.t==='join'){chatLine('🌐',m.name+' a rejoint l’usine.');Sfx.play('sms');MP.lastSent='';if(mpIsHost())worldSend(true);return;}
+  if(m.t==='leave'){const p=MP.players.get(m.from);if(p){removeRemote(p);MP.players.delete(m.from);}if(mpIsHost()&&MP.driverId===m.from){MP.driverId=null;handling.speed=0;handling.turnRate=0;}chatLine('🌐',(m.name||'Un joueur')+' est parti.');renderMp();return;}
   const p=MP.players.get(m.from);
   if(m.t==='s'){if(!p)MP.players.set(m.from,makeRemote(m.from,m));else applyRemoteState(p,m);renderMp();return;}
   if(!p)return;
   if(m.t==='c'){chatLine(p.name,m.text);Sfx.play('sms');bubble(p,m.text);}
   if(m.t==='e'){p.cheer=1.6;bubble(p,{wave:'👋',party:'🎉',thumb:'👍',help:'🆘'}[m.e]||'👋');}
-  if(m.t==='deliv'){chatLine('🚚',p.name+' a livré une commande à '+m.client+' (+'+money(m.bonus)+') !');}
 }
 // ---- Joueurs distants : vrai personnage, nom, engin, animation ----
 function nameSprite(text,bg='rgba(13,26,31,.85)'){
@@ -2128,7 +2114,7 @@ function updateRemotes(dt){
     const sp=dt>0?Math.hypot(p.pos.x-ox,p.pos.z-oz)/dt:0;p.phase+=sp*dt*(sp>2.6?5:6.6);p.amp=ease(p.amp,Math.min(1.3,sp/2),10,dt);
     const seated=s.drv&&s.veh>=3,yOff=seated?-.22:s.drv&&s.veh===2?.14:0;
     p.obj.position.set(p.pos.x,p.pos.y+yOff-.012+Math.abs(Math.cos(p.phase))*.025*p.amp,p.pos.z);p.obj.rotation.set(0,p.pos.yaw,0);
-    p.cart.position.set(p.cpos.x,0,p.cpos.z);p.cart.rotation.y=p.cpos.yaw;p.cart.visible=!MP.on||MP.driverId!==p.id;
+    p.cart.visible=false;
     p.cheer=Math.max(0,p.cheer-dt);const sn=Math.sin(p.phase),r=p.rig;
     for(const {hip,knee,side} of r.legs){let h,kk;if(seated){h=1.42;kk=-1.45;}else if(p.pos.y>.05){h=.5;kk=-.9;}else{const ls=sn*side;h=ls*.42*p.amp;kk=-Math.max(0,ls)*.55*p.amp-.08*p.amp;}hip.rotation.x=ease(hip.rotation.x,h,20,dt);knee.rotation.x=ease(knee.rotation.x,kk,20,dt);}
     for(const {arm,elbow,side} of r.arms){let ax,el;if(p.cheer>0){ax=2.8+Math.sin(p.cheer*14)*.3*side;el=.4;}else if(s.drv){ax=seated?.85:1.05;el=seated?.75:.3;}else{ax=-sn*side*.4*p.amp;el=.12+.35*p.amp;}arm.rotation.x=ease(arm.rotation.x,ax,12,dt);elbow.rotation.x=ease(elbow.rotation.x,el,12,dt);}
@@ -2139,15 +2125,16 @@ function updateRemotes(dt){
 }
 function mpTick(dt){
   if(!MP.on)return;
-  MP.coopTimer-=dt;if(MP.coopTimer<=0){MP.coopTimer=.35;coopFlush();}
-  MP.sendT-=dt;if(MP.sendT<=0){MP.sendT=.1;mpSendState();}
-  MP.worldTimer-=dt;
-  if(MP.worldTimer<=0){
-    MP.worldTimer=.12;
-    if(mpIsHost())worldSend();
-    else if(handling.driving||MP.driverId===MP.id){
-      worldAction('drive',{driving:handling.driving,cart:{...handling.cart},speed:handling.speed,turnRate:handling.turnRate});
-    }
+  // Présence (position, apparence) 10 fois/s, et au moins une fois par seconde comme signe de vie.
+  MP.sendT-=dt;if(MP.sendT<=0){MP.sendT=.1;const now=performance.now(),beat=now-MP.lastBeat>1000;if(beat)MP.lastBeat=now;mpSendState(beat);}
+  MP.worldTimer-=dt;MP.ecoTimer-=dt;
+  if(mpIsHost()){
+    if(MP.rGuide&&Date.now()-MP.rGuide.at>1500)MP.rGuide=null;
+    if(MP.worldTimer<=0){MP.worldTimer=.12;const eco=MP.ecoTimer<=0;if(eco)MP.ecoTimer=.5;worldSend(eco);}
+  }else{
+    // Conducteur invité : il envoie la position de l'engin qu'il pilote.
+    if(MP.worldTimer<=0&&(handling.driving||MP.driverId===MP.id)){MP.worldTimer=.08;guestAct('drive',[{driving:handling.driving,cart:{...handling.cart},speed:handling.speed,turnRate:handling.turnRate}]);}
+    const g=panel?(guideInput.l?'1':'0')+(guideInput.r?'1':'0'):'00';if(g!==MP.lastGuide){MP.lastGuide=g;guestAct('guide',[g[0]==='1',g[1]==='1']);}
   }
 }
 // ---- Chat ----
@@ -2167,7 +2154,7 @@ for(const b of document.querySelectorAll('[data-emote]'))b.onclick=()=>{mpPost({
 function renderMp(){
   const list=$('mpList');if(!list)return;
   const rows=[`<div class="slot"><div><b>💶 Caisse commune : ${money(economy.cash)}</b><small>Usine, bobines et économie partagées dans « ${MP.room.replace(/[<>&]/g,'')} »</small></div></div>`,`<div class="slot"><div><b>${(settings.name||'Opérateur').replace(/[<>&]/g,'')} (toi)</b><small>Opérateur connecté</small></div></div>`];
-  for(const p of MP.players.values())rows.push(`<div class="slot"><div><b>${String(p.name).replace(/[<>&]/g,'')}</b><small>Partage la caisse commune</small></div></div>`);
+  for(const p of MP.players.values())rows.push(`<div class="slot"><div><b>${String(p.name).replace(/[<>&]/g,'')}${MP.host===p.id?' · hôte':''}${MP.driverId===p.id?' · 🚜 conduit':''}</b><small>Partage la caisse commune</small></div></div>`);
   list.innerHTML=MP.on?rows.join(''):'';
   $('chatHead').textContent=MP.on?'🌐 Salle « '+MP.room+' » · '+(MP.players.size+1)+' joueur(s) · Entrée pour écrire':'';
 }
