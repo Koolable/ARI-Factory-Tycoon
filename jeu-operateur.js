@@ -482,11 +482,8 @@ function animate(now){
     if(sim||handling.driving){handling.tick(dt/steps);}
     walk(dt/steps);
     if(sim){physicsEvents(dt/steps);if(mounted()&&reel.advance(dt/steps)){changed=true;gain+=economy.produce(reel.length);}if(!shopOpen)updateRequests(dt/steps);}
-    else if(MP.worldReady&&mounted()&&reel.moving){
-      // Prédiction VISUELLE du récepteur entre deux états du serveur (~120 ms).
-      // Aucun gain ni frais ne sont calculés ici : l'hôte reste seul responsable de la production.
-      if(reel.advance(dt/steps))changed=true;
-    }
+    // Les invités ne font jamais avancer localement l'état de la bobine.
+    // La phase visuelle suit l'angle reçu de l'hôte, indépendamment du taux de production.
   }
   if(sim){
     if(!shopOpen&&!help)handleLogistics(economy.tickLogistics(dt));
@@ -501,6 +498,13 @@ function animate(now){
   if(sim&&!shopOpen)economy.playTime+=dt;Sfx.motor(mounted()?reel.rpm:0,economy.maxRpm);
   income=dt>0?gain/dt:0;saveClock+=dt;if(saveClock>=2){checkGoals();tipTriggers();persist();saveClock=0;}
   if(changed)modelView?.paint(reel);
+  // Animation continue des invités sur la base de l'angle absolu autoritaire.
+  if(MP.on&&!mpIsHost()&&MP.worldReady&&modelView&&Number.isFinite(MP.remoteAngle)){
+    const elapsed=Math.max(0,Math.min(.4,(Date.now()-MP.remoteAt)/1000));
+    const visualAngle=MP.remoteAngle+MP.remoteRpm*(2*Math.PI/60)*elapsed;
+    for(const rotor of modelView.rotors)if(rotor)rotor.rotation.x=visualAngle;
+    if(modelView.fan)modelView.fan.rotation.z=visualAngle*4;
+  }
   if(before!==reel.direction)modelView?.indicate(reel.direction);
   if(renderer)draw3(dt);else drawPlan();refresh();
 }
@@ -1834,14 +1838,14 @@ function soundTick(dt){
 }
 // ===================== Multijoueur : présence partagée, chat, émotes =====================
 const MP={on:false,room:'ARI',id:Math.random().toString(36).slice(2,10),es:null,players:new Map(),sendT:0,lastSent:'',
-  coopVersion:-1,coopBase:null,coopBusy:false,coopTimer:0,soloBackup:null,host:null,worldVersion:0,worldTimer:0,worldReady:false,remoteAction:false,driverId:null};
+  coopVersion:-1,coopBase:null,coopBusy:false,coopTimer:0,soloBackup:null,host:null,worldVersion:0,worldTimer:0,worldReady:false,remoteAction:false,driverId:null,remoteAngle:null,remoteRpm:0,remoteAt:0};
 const coopClone=x=>JSON.parse(JSON.stringify(x));
 // État physique commun : la simulation est effectuée par UN seul navigateur (hôte de salle).
 // Tous les autres joueurs reçoivent les mêmes objets/machines, sans produire deux fois.
 function mpIsHost(){return MP.on&&MP.host===MP.id;}
 function worldSnapshot(){
   return {
-    reel:{length:reel.length,rpm:reel.rpm,direction:reel.direction,manualRpm:reel.manualRpm},
+    reel:{length:reel.length,angle:reel.angle,rpm:reel.rpm,direction:reel.direction,manualRpm:reel.manualRpm},
     handling:{cart:{...handling.cart},location:handling.location,
       ground:handling.ground?{...handling.ground}:null,
       transfer:handling.transfer?{...handling.transfer}:null,
@@ -1862,6 +1866,10 @@ function worldApply(w){
     if([-1,0,1].includes(r.direction))reel.direction=r.direction;
     reel.manualRpm=r.manualRpm===null?null:Number.isFinite(r.manualRpm)?r.manualRpm:reel.manualRpm;
     reel.update();
+    // Angle absolu de la machine hôte, indépendant de la simulation client.
+    MP.remoteAngle=Number.isFinite(r.angle)?r.angle:reel.angle;
+    MP.remoteRpm=reel.rpm;
+    MP.remoteAt=Date.now();
     // La phase de rotation dépend de l'angle, pas d'un seuil de 5 mm de bande.
     // Sinon la bobine reste visuellement figée à faible vitesse chez les invités.
     if(Math.abs(oldAngle-reel.angle)>1e-8||Math.abs(oldRpm-reel.rpm)>1e-8)modelView?.paint(reel);
@@ -1972,7 +1980,7 @@ async function mpConnect(){
   MP.room=($('mpRoom').value||'ARI').trim().slice(0,24)||'ARI';settings.mpRoom=MP.room;
   const nm=$('mpName').value.trim().slice(0,18);if(nm)settings.name=nm;applySettings();
   MP.es=new EventSource(`/mp/events?room=${encodeURIComponent(MP.room)}&id=${MP.id}&name=${encodeURIComponent(settings.name||'Opérateur')}`);
-  MP.on=true;MP.lastSent='';MP.host=null;MP.worldReady=false;MP.driverId=null;MP.coopBase=null;MP.coopVersion=-1;MP.coopTimer=0;
+  MP.on=true;MP.lastSent='';MP.host=null;MP.remoteAngle=null;MP.remoteAt=0;MP.remoteRpm=0;MP.worldReady=false;MP.driverId=null;MP.coopBase=null;MP.coopVersion=-1;MP.coopTimer=0;
   MP.es.onmessage=e=>{try{mpOnMessage(JSON.parse(e.data));}catch{}};
   MP.es.onerror=()=>mpStatus('Connexion perdue… nouvelle tentative automatique.');
   MP.es.onopen=()=>{mpStatus('Connecté à la salle « '+MP.room+' ».');notify('🌐 Connecté à la salle « '+MP.room+' » : tes amis peuvent te rejoindre.');Sfx.play('arrive');MP.lastSent='';};
@@ -1995,7 +2003,7 @@ function mpDisconnect(silent){
     Tycoon.save(coopClone(solo)); // Confirmer que la sauvegarde solo reste intacte.
     refresh();
   }
-  MP.coopBase=null;MP.coopVersion=-1;MP.host=null;MP.driverId=null;MP.worldReady=false;
+  MP.coopBase=null;MP.coopVersion=-1;MP.host=null;MP.driverId=null;MP.remoteAngle=null;MP.worldReady=false;
   if(!silent&&was){mpStatus('Hors ligne : ta partie solo est restaurée.');notify('🌐 Partie solo restaurée.');}renderMp();
 }
 function mpPost(msg){if(!MP.on)return;fetch(`/mp/send?room=${encodeURIComponent(MP.room)}&id=${MP.id}`,{method:'POST',body:JSON.stringify(msg),keepalive:true}).catch(()=>{});}
