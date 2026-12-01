@@ -1,0 +1,102 @@
+ARI FACTORY TYCOON — V2 : ACHAT, RÉCEPTION, VENTE
+
+Extraire tous les fichiers ensemble. Ouvrir index.html, puis Factory Tycoon · Jouer.
+Une bobine standard et 100 € sont disponibles au début.
+B : boutique. Les moteurs sont des achats permanents ; les bobines se commandent à l'unité.
+Une commande arrive après 4 secondes de jeu dans la zone bleue. Une seule commande en attente.
+E : pupitre. Choisir la vitesse et enrouler jusqu'à 100 %. Le revenu de production est encaissé à la vente.
+ZQSD / WASD / flèches : déplacement. F : prendre/lâcher le transpalette. R : transfert. G : poser la palette.
+Au quai jaune, arrêter le moteur et décharger la bobine pleine avec R. Conduire en zone verte, arrêter et appuyer sur V pour vendre.
+La machine reste vide après la vente. Conduire le transpalette vide en zone bleue, s'arrêter et appuyer sur R pour récupérer la commande. Revenir au quai jaune et appuyer sur R pour installer.
+Les bobines pleines sont vendues au prix affiché en boutique. Les valeurs sont fictives et équilibrées pour le jeu.
+Sauvegarde automatique locale, distincte de la V1. La nouvelle version commence une nouvelle partie.
+En cas d'impossibilité d'utiliser WebGL, le jeu utilise une vue de dessus.
+
+NOUVEAUTÉS V3
+Balise jaune : elle pointe toujours la prochaine étape du cycle (étape 1 à 6 affichée en haut à gauche).
+Boutique de véhicules : transpalette manuel, électrique, gerbeur, chariot élévateur, chariot turbo. Chacun est plus rapide, plus maniable et moins ralenti par une bobine lourde. Achat unique, on change de véhicule à tout moment (à l'arrêt).
+Contrats clients : un client demande une gamme de bobine ; vends cette gamme (ou mieux) pour toucher une prime. 25 € pour changer de client.
+Logistique : livraison express, service commercial (+% sur les ventes), équipe qualité (prime des contrôles).
+Objectifs : 13 objectifs récompensés, listés dans la boutique, avec statistiques de partie.
+Sons synthétisés (moteur, ventes, livraisons). M coupe le son.
+Les sauvegardes V2 sont reprises telles quelles. Fichiers d'origine conservés dans _original_v2.
+
+PHYSIQUE RÉALISTE
+Masses : bande 19 kg/m (bobine pleine ≈ 1,5 t), mandrin 60 kg, palette 25 kg. Chaque engin a sa masse, son effort de traction, sa puissance et son frein : une bobine pleine démarre et s'arrête plus lentement.
+Direction : la roue motrice est aussi la roue directrice ; braquée à fond, la machine pivote autour des galets de fourche.
+Virages : l'accélération latérale est comparée à la limite de glissement/basculement de la charge (barre « Stabilité »). Trop vite en virage : la bobine glisse et perd de la valeur.
+Chocs : un choc chargé au-delà de ~2 km/h abîme la bobine (état affiché dans le HUD ; le prix de vente en tient compte).
+Moteur de la bobine : l'accélération dépend du couple du moteur et de l'inertie de la bobine (I = m(R² + r²)/2). Une bobine pleine accélère et freine beaucoup plus lentement.
+
+PERSONNAGE, DÉCOR ET ENGINS
+Maj : courir. Espace : sauter (au volant : klaxon). Bouton ⤒ sur mobile.
+Animations : marche/course avec bassin, buste, coudes et genoux articulés, respiration, regard vers l'objectif, réception de saut amortie, poussée penchée du transpalette chargé, conducteur assis sur les chariots.
+Décor : garde-corps de zone, stock de bobines, grand rayonnage, seconde ligne avec presse de vulcanisation, bureau en mezzanine, gaines au plafond, panneaux de sécurité, pont roulant animé, colonne lumineuse d'état de la machine (vert : rotation, orange : arrêt, rouge : pleine, bleu : vide), poussière dans la lumière.
+Engins : modèles détaillés (timon, batterie, écran, mât, cabine, siège, volant, gyrophare, phares, « blue spot », aileron et néons pour le turbo).
+
+TÉLÉPHONE ET CAMION
+T (ou le bouton 📱) ouvre le téléphone. Les clients appellent régulièrement avec une offre : quantité (1 à 3), gamme minimale, délai et prime.
+Onglets : Offres (accepter / refuser, l'offre expire), En cours (progression et compte à rebours), Camion (chargement), Fournisseur (commander une bobine vide), Messages (historique).
+Le camion ARI Transports attend au quai EXPÉDITION (derrière la zone, côté rack). Amène une bobine pleine dans le cercle EXPÉDITION et appuie sur V :
+- si elle correspond à la commande en cours (gamme suffisante), elle est chargée sur le camion et payée au prix plein ;
+- sinon elle part au négoce à −10 %.
+Commande complète : prime versée, le camion part livrer et revient 20 s plus tard. Délai dépassé : commande perdue et pénalité de 20 % de la prime.
+Feu de quai : vert = camion à quai, rouge clignotant = camion en livraison.
+
+PERSONNEL (boutique → Personnel)
+Régleur (400 €, 6 €/min) : lance l'enroulement, gère les demandes de l'atelier (vitesse imposée, contrôle à l'arrêt).
+Acheteur (600 €, 8 €/min) : commande les bobines vides à l'avance (gamme de la commande en cours ou meilleure gamme abordable).
+Commercial (900 €, 10 €/min) : accepte les offres du téléphone réalisables dans les délais.
+Cariste (1 500 €, 15 €/min) : conduit l'engin seul (recherche de chemin) : réception → machine → camion ; il klaxonne et attend si tu bloques le passage. Prends le timon (F) pour reprendre la main.
+Chaque employé peut être mis en pause (plus de salaire). Les 4 réunis = usine entièrement automatique.
+CAMÉRA : molette = zoom, glisser = tourner, double-clic = vue normale. Les déplacements suivent l'orientation de la caméra. Mini-carte en bas à droite.
+CAMÉRA QUI SUIT : la caméra se replace derrière le personnage (ou l'engin) quand il avance. Glisser la souris reprend la main 2,5 s. Touche C : activer / désactiver le suivi.
+
+VERSION « GESTION COMPLÈTE »
+Charges : loyer (3 €/min + lignes) et électricité (selon la vitesse des moteurs) sont prélevés en continu.
+Usure et pannes : la machine s'use (bien plus vite à haute vitesse). Au-delà de 60 % les pannes arrivent ; la machine se bloque, fumée et alarme. Réparer au pupitre (E) en y restant 7 s, ou faire l'entretien préventif (4 s) machine arrêtée. Le Technicien (1 200 €, 12 €/min) s'en charge seul.
+Réputation (★) : livraisons à l'heure = étoiles ; retards et offres ignorées = pertes. Plus d'étoiles = commandes plus grosses, mieux payées mais plus serrées.
+Journées : 6 min = 08:00 → 18:00. Bilan détaillé (recettes, salaires, électricité, loyer, réparations, achats) + graphique des 14 derniers jours.
+Extension : Ligne 2 (6 000 €) puis Ligne 3 (15 000 €), machines automatiques visibles dans l'usine ; choisir leur gamme dans la boutique. Flotte de camions : allers-retours plus courts.
+Didacticiel : une bulle d'aide la première fois que chaque nouveauté apparaît.
+Menu (Échap ou ☰) : pause, réglages (volume, ombres, poussière, qualité d'image, sensibilité et suivi de caméra), 3 emplacements de sauvegarde, export / import d'un fichier .json.
+Mobile : boutons Courir, Zoom +/− en plus des flèches et du saut.
+
+VERSION 10 : GRAPHISMES, PHYSIQUE, ANIMATIONS, MISSIONS, HUD
+Graphismes : sol en béton époxy (joints, traces de pneus, taches), faisceaux de lumière sous les luminaires, halos, ombres de contact douces, ombres plus fines (2048) qui suivent le joueur, éclairage qui évolue pendant la journée (matin doré → midi → soir orangé, les ombres tournent), vignettage et étalonnage des couleurs.
+Physique : plots, cartons et fûts poussables (par toi et par les engins), collisions entre objets et contre les murs ; les plots se renversent si on les percute trop vite. La bobine se balance sur la palette quand on accélère, freine ou tourne. On peut sauter par-dessus la bande au sol.
+Animations : les employés ont un vrai squelette (hanches, genoux, buste, coudes, tête), marchent jusqu'à leur poste, travaillent avec les mains, tournent la tête vers toi. Le personnage s'incline dans les virages, appuie sur les commandes, saute de joie après une réussite, et s'occupe quand il attend (regarde sa montre, s'étire, se gratte le casque, regarde autour).
+Missions (J) : campagne de 15 missions en 5 chapitres : première bobine, téléphone, livraison, parcours d'agilité chronométré (portes, plots, barrières à sauter), contrôles qualité, zéro défaut, chasse aux 5 outils égarés (certains en hauteur), livraison express, embauche, urgence hospitalière, journée sans panne, expansion, pilote d'élite, réputation, magnat.
+HUD : barre d'état en haut (réputation en étoiles, jour et heure, charges par minute, commande en cours), carte de mission avec progression, détails repliables (H), jauge circulaire de la machine (remplissage, vitesse, usure, alarme de panne), compteur de vitesse de l'engin, flèche au bord de l'écran quand l'objectif est hors champ, chrono du parcours.
+
+PERSONNAGES HUMAINS (humain.js)
+Les figurines en blocs sont remplacées par de vrais hommes et femmes : morphologies différentes (épaules, taille, hanches), visage (yeux, iris, sourcils, cils, nez, bouche, oreilles), cheveux (courts, queue de cheval, chignon), barbe, lunettes de sécurité, casque, chemise, gilet haute visibilité à bandes réfléchissantes avec logo ARI au dos, gants, pantalon de travail à genouillères, chaussures de sécurité. 5 teints et 6 couleurs de cheveux.
+Ton personnage : menu ☰ → Réglages → Personnage (Homme / Femme), Teint, Cheveux — le changement est immédiat.
+Les employés ont chacun leur apparence : régleur barbu au casque blanc, acheteuse blonde à lunettes, commerciale en tenue de bureau, technicien au casque bleu, cariste rousse.
+
+VERSION 11
+Stock : zone STOCK (en bas, côté droit). Avec l'engin, V range une bobine pleine (3 places, visibles sur le rack), R ressort la plus ancienne.
+Mât qui lève : sur le gerbeur et les chariots, le tablier monte et la bobine est levée haut pendant les transferts.
+Guidage de la bande : pendant l'enroulement la bande dérive (plus vite à grande vitesse). Au pupitre, ← → ou les boutons ◀ ▶ la recentrent ; hors de la zone verte, la qualité baisse. Amélioration « Guidage de bande » et régleur aident.
+Événements aléatoires (toutes les 3-6 min) : inspection sécurité, coupure de courant, client VIP (+50 % de prime), exercice incendie (rejoindre le point de rassemblement), fournisseur en retard.
+Ambiance : bruit de fond d'usine, chocs métalliques, bip de recul des engins, musique générative (option). Fenêtres qui changent de couleur, tombée de la nuit en fin de journée (🌙), lumières qui s'éteignent pendant une coupure.
+Performances : compteur d'images/seconde (option) et mode « PC modeste » automatique si le jeu rame.
+Personnalisation : nom du personnage, couleur du gilet ; records du parcours (top 5) dans la fenêtre Missions (J).
+Tests automatiques : node tests/economie.test.js (14 tests) et node tests/parcours.test.js (5 tests, faisabilité du parcours).
+
+BOUTIQUE V2 (B)
+Onglets (touches 1 à 8) : Conseillé, Production, Usine, Personnel, Véhicules, Consommables, Style, Objectifs. Filtre « Abordable seulement ».
+Conseillé : les meilleurs achats selon ta situation, avec la raison, et le prochain objectif d'épargne.
+Cartes : comparaison actuel → nouveau, barre « il te manque X € », confirmation par second clic pour les achats importants, animation à l'achat.
+Nouvelles améliorations : refroidissement moteur (−50 % d'usure), panneaux solaires (−60 % d'électricité), assurance pannes (−70 % sur les réparations), extension du stock (5 places), formation du personnel (×1,6), marketing (primes et appels ×1,5).
+Consommables : café (personnel +30 % pendant 3 min), kit de réparation express (touche K), lubrifiant (−30 points d'usure), publicité radio (client immédiat, +0,1 ★).
+Style : casques noir, rouge, chromé ; gilets doré et noir ; peintures d'engin noir mat et or.
+Correctif : les améliorations « Guidage » et « Flotte » n'étaient pas initialisées dans une partie neuve (le camion pouvait ne jamais revenir).
+
+MULTIJOUEUR (jusqu'à 8 joueurs)
+1. Sur le PC qui héberge (Node.js installé), dans ce dossier :  node multijoueur/serveur.js
+2. Le serveur affiche deux adresses : ouvre « Sur ce PC » ; tes amis ouvrent « Pour tes amis » (même Wi-Fi / réseau local).
+3. Bouton 🌐 (ou ☰ → Multijoueur) : même nom de salle pour tous, puis « Rejoindre la salle ».
+Dans la partie : vous voyez les autres joueurs (personnage, nom au-dessus de la tête, engin et bobine transportée), le chat (Entrée pour écrire, Échap pour annuler), les émotes 👋 🎉 👍 🆘, la liste des joueurs avec trésorerie, réputation et jour, et une annonce quand un ami livre une commande.
+Chacun garde sa propre économie (trésorerie, commandes, sauvegarde).
+Amis à distance : rendre le port 8080 accessible depuis Internet (redirection de port sur la box ou service de tunnel). Port différent : PORT=9000 node multijoueur/serveur.js
