@@ -34,65 +34,59 @@ class Manutention {
     Object.assign(p,h,{yaw:this.cart.yaw});this.driving=true;
   }
   get rolling(){return Math.abs(this.speed)>.035||Math.abs(this.turnRate)>.10;}
-  /*
-   * Modèle physique du transpalette / chariot.
-   * - La roue motrice est aussi la roue directrice (côté timon), comme sur un vrai transpalette.
-   * - Les galets de charge (côté fourches) forment l'essieu fixe : braquée à 90°, la machine pivote autour d'eux.
-   * - Forces : traction limitée par l'effort max et par la puissance (P = F·v), résistance au roulement,
-   *   freinage limité ; l'accélération vaut F / (masse engin + masse chargée).
-   * - Accélération latérale comparée à la limite de basculement / glissement de la charge.
-   */
-  move(p,inputX,inputZ,dt,clear,load={mass:0,height:0}){
-    const c=this.cart,v=this.spec,g=9.81,L=1.11,axle=.49;
-    const mass=v.mass+load.mass;
-    const drive=Math.hypot(inputX,inputZ)>.01;
-    let targetSteer=this.steer,targetU=0;
-    if(drive){
-      const target=Math.atan2(-inputX,-inputZ);
-      let diff=Math.atan2(Math.sin(target-c.yaw),Math.cos(target-c.yaw));
-      const reverse=Math.abs(diff)>Math.PI*.63;
-      if(reverse)diff-=Math.sign(diff)*Math.PI;
-      const dir=reverse?-1:1;
-      targetSteer=dir*Math.max(-v.maxSteer,Math.min(v.maxSteer,diff*2.2));
-      // L'électronique (ou l'opérateur) réduit la vitesse quand la direction est très braquée.
-      targetU=dir*v.vmax*(reverse?.6:1)*(1-.55*Math.abs(Math.sin(targetSteer)));
-    }
-    this.steer+=Math.sign(targetSteer-this.steer)*Math.min(Math.abs(targetSteer-this.steer),v.steerRate*dt);
-    const u=this.speed,rolling=this.crr*mass*g;
-    let next;
-    if(!drive||u*targetU<0||Math.abs(targetU)<Math.abs(u)){
-      // Décélération : frein + résistance au roulement, jusqu'à la vitesse visée (ou l'arrêt avant d'inverser).
-      const goal=u*targetU<0?0:targetU,dec=(v.brake+rolling)/mass*dt;
-      next=Math.abs(u-goal)<=dec?goal:u-Math.sign(u-goal)*dec;
-    }else{
-      const traction=Math.min(v.force,v.power/Math.max(.25,Math.abs(u)));
-      const acc=Math.max(0,traction-rolling)/mass*dt;
-      next=Math.abs(targetU-u)<=acc?targetU:u+Math.sign(targetU-u)*acc;
-    }
-    const travel=(u+next)/2*dt;
-    const forward=travel*Math.cos(this.steer),dYaw=travel*Math.sin(this.steer)/L;
-    const sn=Math.sin(c.yaw),cs=Math.cos(c.yaw);
-    const ax=c.x-axle*sn-sn*forward,az=c.z-axle*cs-cs*forward,yaw=c.yaw+dYaw;
-    const x=ax+axle*Math.sin(yaw),z=az+axle*Math.cos(yaw);
-    // Réserver l’encombrement de la palette dès l’approche du quai.
-    const radius=.79;
-    const poseClear=(x,z,yaw)=>{
-      const sn=Math.sin(yaw),cs=Math.cos(yaw);
-      return clear(x,z,radius)&&clear(x+.62*sn,z+.62*cs,.28)&&clear(x+1.23*sn,z+1.23*cs,.22);
+  // Les points suivent les fourches, le châssis et le contrepoids dans le repère de l'engin.
+  footprint(loadMass){
+    const loaded=loadMass>25,wide=this.tier>=2;
+    return [[-.45,loaded?.58:.36],[.04,loaded?.63:.38],[.55,wide?.51:.38],
+      this.tier>=3?[1.34,.53]:[1.13,.25]];
+  }
+  move(p,throttle,turn,dt,depth,load,braking=false,precision=false){
+    if(!(dt>0))return;
+    const c=this.cart,v=this.spec,mass=v.mass+load.mass;
+    const wheelbase=[1.11,1.14,1.23,1.45,1.48][this.tier];
+    const u=this.speed,gravity=9.81;
+    const steerLimit=v.maxSteer/(1+.38*(Math.abs(u)/v.vmax)**2);
+    const targetSteer=-turn*steerLimit,delta=targetSteer-this.steer;
+    this.steer+=Math.sign(delta)*Math.min(Math.abs(delta),v.steerRate*dt);
+    const top=precision?Math.min(.48,v.vmax):v.vmax;
+    const target=braking?0:throttle*top*(throttle<0?.65:1)*(1-.30*Math.abs(Math.sin(this.steer)));
+    const reversing=u*target<0,goal=reversing?0:target;
+    const slowing=braking||reversing||Math.abs(goal)<Math.abs(u);
+    const resistance=this.crr*mass*gravity;
+    const effort=slowing?v.brake*(braking?1.55:throttle?1:.62)+resistance
+      :Math.min(v.force,v.power/Math.max(.25,Math.abs(u)))-resistance;
+    const brakeLimit=(braking?4:throttle?3:1.75)*(1-.38*load.mass/mass);
+    const acceleration=Math.min(slowing?brakeLimit:2.6,Math.max(0,effort)/mass);
+    const next=u+Math.sign(goal-u)*Math.min(Math.abs(goal-u),acceleration*dt);
+    const travel=(u+next)*dt/2,axle=.49;
+    const dYaw=travel*Math.sin(this.steer)/wheelbase,mid=c.yaw+dYaw/2;
+    const forward=travel*Math.cos(this.steer),yaw=c.yaw+dYaw;
+    const dx=-Math.sin(mid)*forward+axle*(Math.sin(yaw)-Math.sin(c.yaw));
+    const dz=-Math.cos(mid)*forward+axle*(Math.cos(yaw)-Math.cos(c.yaw));
+    const footprint=this.footprint(load.mass);
+    const overlap=t=>{
+      const a=c.yaw+t*dYaw,sn=Math.sin(a),cs=Math.cos(a);
+      let total=0;
+      for(const [offset,r] of footprint)total+=depth(c.x+dx*t+offset*sn,c.z+dz*t+offset*cs,r);
+      return total;
     };
-    if(poseClear(x,z,yaw)){
-      c.x=x;c.z=z;c.yaw=yaw;this.speed=next;this.turnRate=dt>0?dYaw/dt:0;this.wheelPhase-=travel/.085;
-      // Accélération latérale au centre de la charge : virage de l'essieu + rotation autour de lui.
-      const w=this.turnRate,vAxle=next*Math.cos(this.steer);
-      this.lateral=Math.abs(vAxle*w)+axle*w*w;
-      const cg=(load.mass*load.height+v.mass*v.cg)/mass;
-      const limit=Math.min(g*v.halfTrack/Math.max(.2,cg),.35*g); // basculement ou glissement de la bobine
-      this.tip=load.mass>0?this.lateral/limit:0;
-    }else{
-      // Choc : rebond partiel, l'énergie est absorbée par l'engin et la charge.
-      this.impact=Math.max(this.impact,Math.abs(next));
-      this.speed=-.2*next;this.turnRate=0;this.tip=0;
+    let fraction=1;
+    if(travel!==0&&overlap(1)>0){
+      const start=overlap(0);
+      // Une ancienne sauvegarde ou un changement d'engin peut commencer en contact.
+      if(start===0||overlap(1)>=start-1e-8){
+        let lo=0,hi=1;
+        for(let i=0;i<9;i++){const m=(lo+hi)/2;if(overlap(m)<=start+1e-9)lo=m;else hi=m;}
+        fraction=lo;this.impact=Math.max(this.impact,Math.abs(u));
+      }
     }
+    c.x+=fraction*dx;c.z+=fraction*dz;c.yaw+=fraction*dYaw;
+    this.speed=fraction<1?0:next;
+    this.turnRate=fraction*dYaw/dt;
+    this.wheelPhase-=fraction*travel/.085;
+    this.lateral=Math.abs(this.speed*Math.cos(this.steer)*this.turnRate)+axle*this.turnRate**2;
+    const cg=(load.mass*load.height+v.mass*v.cg)/mass;
+    this.tip=load.mass>25?this.lateral/Math.min(gravity*v.halfTrack/Math.max(.2,cg),.35*gravity):0;
     Object.assign(p,this.handle(),{yaw:c.yaw});
   }
   start(to,reel) {
@@ -159,7 +153,8 @@ class Manutention {
     const decal=new THREE.MeshStandardMaterial({map:new THREE.CanvasTexture(logo),roughness:.5});
     for(const x of [-.361,.361])add(cart,new THREE.PlaneGeometry(.22,.08),decal,x,.22,.6,0,Math.sign(x)*Math.PI/2,0);
     // Roue motrice / directrice centrale.
-    this.wheels.push(add(cart,C(.1,.1,.09,24),rubber,0,.1,.66,0,0,Math.PI/2));
+    this.steerHub=new THREE.Group();this.steerHub.position.set(0,.1,.66);cart.add(this.steerHub);
+    this.wheels.push(add(this.steerHub,C(.1,.1,.09,24),rubber,0,0,0,0,0,Math.PI/2));
 
     // ---- Engins à conducteur accompagnant (0, 1, 2) : timon ----
     const walker=[0,1,2];
@@ -191,6 +186,14 @@ class Manutention {
 
     // ---- Chariots à conducteur porté (3, 4) : cabine ----
     const rider=[3,4];
+    this.rearHubs=[];
+    for(const x of [-.42,.42]){
+      const hub=only(rider,new THREE.Group());hub.position.set(x,.22,1.43);cart.add(hub);
+      const wheel=add(hub,C(.22,.22,.13,24),rubber,0,0,0,0,0,Math.PI/2);
+      add(wheel,C(.12,.12,.14,16),steel,0,0,0);
+      add(wheel,B(.15,.012,.026),chrome,0,Math.sign(x)*.075,0);
+      this.rearHubs.push({hub,wheel});
+    }
     only(rider,add(cart,B(.84,.14,.9),dark,0,.28,1.12));                         // plancher
     only(rider,add(cart,B(.86,.62,.4),paint,0,.56,1.55));                         // contrepoids
     only(rider,add(cart,C(.2,.2,.86,20),paint,0,.87,1.55,0,0,Math.PI/2)).scale.set(1,.6,1);
@@ -248,7 +251,12 @@ class Manutention {
     if(this.spotMat)this.spotMat.opacity=on?.4+.2*Math.sin(now*6):0;
     if(this.neon)this.neon.material.opacity=on?.45+.2*Math.sin(now*3):.15;
     for(const l of this.lamps)l.material.emissiveIntensity=on?1.6:.1;
-    for(const wheel of this.wheels)wheel.rotation.x=this.wheelPhase;
+    for(const {hub,wheel} of this.rearHubs){
+      hub.rotation.y=-this.steer;
+      wheel.rotation.set(0,-this.wheelPhase*.085/.22,Math.PI/2,'ZYX');
+    }
+    this.steerHub.rotation.y=-this.steer;
+    for(const wheel of this.wheels)wheel.rotation.set(0,-this.wheelPhase,Math.PI/2,'ZYX');
     this.rot.visible=installed;this.belt.visible=installed;
     this.cargo.visible=!installed&&this.location!=='none';
     if(this.cargo.visible){

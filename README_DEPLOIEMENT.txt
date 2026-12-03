@@ -2,20 +2,18 @@ ARI FACTORY TYCOON — VERSION COMPLETE SOLO / COOP
 
 Ce ZIP contient TOUS les fichiers du jeu et les correctifs coopératifs.
 
-POUR GITHUB :
-- Dans le dépôt actuel, ouvre ARI_Factory_Tycoon_itchio.
-- Remplace les fichiers existants par ceux de ce ZIP, sans ajouter un dossier supplémentaire.
-- Laisse index.html, jeu-operateur.html et tycoon.js au même niveau.
-- Conserve le sous-dossier multijoueur et son serveur.js.
-- Valide les modifications avec Commit changes.
+CHEF D’ATELIER
+- En jeu, P ouvre le planning, la fidélité des clients et l’aménagement.
+- Les lignes 2 et 3 déposent leurs bobines sur les trois cases de sortie. Une ligne attend si la sortie est pleine.
+- Avec l’engin arrêté, R prend une palette préparée. V dépose une bobine pleine sur une case ou l’expédie au quai.
+- Au pupitre, le bouton de diagnostic ouvre l’intervention correspondant à la panne.
+- Les modifications du planning et du plan de l’atelier sont communes en coopération.
 
-POUR RENDER (service existant) :
-- Root Directory : ARI_Factory_Tycoon_itchio
-- Language : Node
+POUR GITHUB ET RENDER
+- Extraire le contenu du ZIP au même niveau que le fichier index.html du dépôt. Garder le sous-dossier multijoueur.
+- Si index.html est à la racine du dépôt, laisser Root Directory vide. Sinon, indiquer son dossier.
 - Build Command : echo ready
 - Start Command : node multijoueur/serveur.js
-- Instance : Free
-- Si Auto-Deploy est actif, Render redéploie après le commit.
 
 MULTIJOUEUR :
 - Les joueurs rejoignent la même salle par le bouton Multijoueur.

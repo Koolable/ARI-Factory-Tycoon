@@ -60,7 +60,7 @@ const Tycoon = (()=>{
     {id:'turbo',name:'Pilote',detail:'Posséder le Chariot turbo',reward:1200,test:e=>e.ownedVehicle.includes(4)},
     {id:'m5',name:'Pleine puissance',detail:'Posséder le moteur M5',reward:1000,test:e=>e.ownedMotor.includes(4)},
     {id:'carbon',name:'Haut de gamme',detail:'Vendre une bobine Carbone Pro',reward:800,test:e=>e.bestGrade>=4},
-    {id:'team',name:'Chef d’atelier',detail:'Embaucher les 4 employés',reward:1500,test:e=>staff.every(s=>e.staff[s.id].hired)},
+    {id:'team',name:'Chef d’atelier',detail:'Embaucher les 5 employés',reward:1500,test:e=>staff.every(s=>e.staff[s.id].hired)},
     {id:'rep5',name:'Fournisseur de référence',detail:'Atteindre 4,8 étoiles de réputation',reward:2000,test:e=>e.rep>=4.8},
     {id:'line2',name:'Expansion',detail:'Acheter la ligne 2',reward:1000,test:e=>e.lines[0].owned},
     {id:'days',name:'Semaine de travail',detail:'Terminer 5 journées',reward:500,test:e=>e.day.n>5},
@@ -77,6 +77,7 @@ const Tycoon = (()=>{
   const finite=v=>Number.isFinite(v)&&v>=0;
   class Economy {
     constructor(){
+      this.workshop={slots:[null,null,null], cargo:null, plan:[0,0,0], layout:[0,0,0], loyal:{}, market:null};
       this.cash=100;this.earned=0;this.shipped=0;this.motor=0;this.grade=0;this.ownedMotor=[0];this.ownedGrade=[0];this.peak=0;this.order=null;
       this.vehicle=0;this.ownedVehicle=[0];this.quality=1;this.levels=Object.fromEntries(upgrades.map(u=>[u.id,0]));this.contractsDone=0;this.checksDone=0;this.meters=0;this.bestSale=0;this.bestGrade=-1;this.done=[];this.playTime=0;
       // Téléphone et camion : offres reçues, commandes acceptées, camion d'expédition.
@@ -127,9 +128,27 @@ const Tycoon = (()=>{
       const events=[];
       this.lines.forEach((l,i)=>{
         if(!l.owned||!l.on)return;
-        if(!l.loaded){const p=grades[l.grade].price;if(this.cash>=p){this.cash-=p;l.loaded=true;l.progress=0;}return;}
-        l.progress+=dt/lineDefs[i].cycle;
-        if(l.progress>=1){l.loaded=false;l.progress=0;events.push({type:'line',line:i,sale:this.deliver(l.grade,capacity,1,lineDefs[i].name)});}
+        const order=this.orders.find(o=>o.id===this.workshop.plan[i+1]);
+        if(!l.loaded){
+          if(dt<=0)return;
+          if(order){
+            const waiting=[...this.workshop.slots,this.workshop.cargo].filter(v=>v?.order===order.id).length;
+            const running=this.lines.filter(v=>v.loaded&&v.job===order.id).length;
+            if(waiting+running>=order.qty-order.loaded)return;
+            l.grade=order.grade;
+          }
+          const price=grades[l.grade].price;
+          if(this.cash<price)return;
+          this.cash-=price;l.loaded=true;l.progress=0;l.batch=l.grade;l.job=order?.id||0;
+          return;
+        }
+        l.progress=Math.min(1,l.progress+dt/lineDefs[i].cycle);
+        if(l.progress<1)return;
+        const slot=this.workshop.slots.indexOf(null);
+        if(slot<0)return;
+        this.workshop.slots[slot]={grade:l.batch??l.grade,length:capacity,order:l.job||0,quality:1};
+        l.loaded=false;l.progress=0;events.push({type:'staged',line:i,slot});
+
       });
       return events;
     }
@@ -139,7 +158,23 @@ const Tycoon = (()=>{
       const summary={...d,profit,expenses,purchases,cash:this.cash,repEnd:this.rep};
       this.history.push({day:d.n,cash:Math.round(this.cash),profit:Math.round(profit)});this.history=this.history.slice(-14);
       this.day={n:d.n+1,income:0,wages:0,power:0,rent:0,repairs:0,delivered:0,failed:0,sold:0,breakdowns:0,cashStart:this.cash,repStart:this.rep};
+      const m=this.workshop.market;
+      if(m&&this.day.n>=m.start+3){
+        this.workshop.market=null;this.log('Marché terminé · '+m.done+'/3 livraisons.');
+      }
       return summary;
+    }
+    signMarket(client){
+      if(this.workshop.market||!clients.includes(client)||(this.workshop.loyal[client]||0)<3||this.orders.length>=3)return false;
+      this.workshop.market={client,start:this.day.n,issued:0,done:0};
+      this.marketOrder();return true;
+    }
+    marketOrder(){
+      const m=this.workshop.market;
+      if(!m||m.issued===this.day.n||this.orders.length>=3)return;
+      const o=this.makeOffer(),day=this.day.n-m.start;
+      Object.assign(o,{client:m.client,market:true,grade:Math.min(4,day+1),qty:1,bonus:600+day*250,time:DAY_LEN,total:DAY_LEN});
+      this.orders.push(o);m.issued=this.day.n;this.log('Marché · bon du jour pour '+m.client);
     }
     addRep(v){this.rep=Math.max(0,Math.min(5,this.rep+v));}
     get currentOrder(){return this.orders[0]||null;}
@@ -152,6 +187,9 @@ const Tycoon = (()=>{
       if(load){
         o.loaded++;this.truck.cargo.push(grade);
         if(o.loaded>=o.qty){bonus=o.bonus;done=o;this.orders.shift();this.contractsDone++;this.day.delivered++;this.truck.state='away';this.truck.timer=this.effect('fleet');
+          if(clients.includes(o.client))this.workshop.loyal[o.client]=(this.workshop.loyal[o.client]||0)+1;
+          const market=this.workshop.market;
+          if(o.market&&market?.client===o.client&&++market.done===3){bonus+=1500;this.log('Marché honoré · prime finale de 1 500 €');}
           const early=o.time>(o.total||o.time)*.5;this.addRep(.2+(early?.1:0));
           this.log('✅ '+o.client+' : commande livrée, prime '+money(o.bonus)+'.');}
         else this.log('🚚 '+(source?source+' : ':'')+'bobine chargée pour '+o.client+' ('+o.loaded+'/'+o.qty+').');
@@ -180,6 +218,7 @@ const Tycoon = (()=>{
     // Avance le temps du téléphone et du camion ; renvoie les événements à afficher.
     tickLogistics(dt){
       const events=[];
+      this.marketOrder();
       for(const o of [...this.offers]){o.expires-=dt;if(o.expires<=0){this.offers.splice(this.offers.indexOf(o),1);this.addRep(-.05);this.log('⌛ Offre expirée : '+o.client+'.');events.push({type:'offerExpired',order:o});}}
       this.nextOfferIn-=dt;
       if(this.nextOfferIn<=0){
@@ -215,7 +254,7 @@ const Tycoon = (()=>{
       if(grades[data.grade])this.grade=data.grade;
       if(data.order&&grades[data.order.grade]&&Number.isFinite(data.order.eta))this.order={grade:data.order.grade,eta:Math.max(0,Math.min(4,data.order.eta))};
       if(data.levels)for(const u of upgrades){const l=data.levels[u.id];if(Number.isInteger(l)&&l>=0&&l<u.values.length)this.levels[u.id]=l;}
-      const order=o=>o&&grades[o.grade]&&typeof o.client==='string'&&[o.id,o.qty,o.loaded,o.bonus,o.time,o.expires].every(finite)?{id:o.id,client:o.client.slice(0,40),grade:o.grade,qty:Math.min(3,Math.max(1,o.qty|0)),loaded:o.loaded|0,bonus:o.bonus,time:o.time,total:finite(o.total)?o.total:o.time,expires:o.expires,rush:!!o.rush}:null;
+      const order=o=>o&&grades[o.grade]&&typeof o.client==='string'&&[o.id,o.qty,o.loaded,o.bonus,o.time,o.expires].every(finite)?{id:o.id,client:o.client.slice(0,40),grade:o.grade,qty:Math.min(3,Math.max(1,o.qty|0)),loaded:o.loaded|0,bonus:o.bonus,time:o.time,total:finite(o.total)?o.total:o.time,expires:o.expires,rush:!!o.rush,market:!!o.market}:null;
       if(Array.isArray(data.offers))this.offers=data.offers.map(order).filter(Boolean).slice(0,3);
       if(Array.isArray(data.orders))this.orders=data.orders.map(order).filter(Boolean).slice(0,3);
       for(const k of ['nextOfferIn','orderSeq','ordersFailed'])if(finite(data[k]))this[k]=data[k];
@@ -236,8 +275,19 @@ const Tycoon = (()=>{
       if(this.repair?.kind==='repair'&&!this.broken)this.repair=null;
       if(Array.isArray(data.tips))this.tips=data.tips.filter(t=>typeof t==='string').slice(0,30);
       if(Array.isArray(data.history))this.history=data.history.filter(h=>h&&[h.day,h.cash].every(finite)&&Number.isFinite(h.profit)).slice(-14);
-      if(Array.isArray(data.lines))data.lines.slice(0,lineDefs.length).forEach((l,i)=>{if(l&&typeof l.owned==='boolean')this.lines[i]={owned:l.owned,on:l.on!==false,grade:grades[l.grade]?l.grade:0,progress:finite(l.progress)?Math.min(1,l.progress):0,loaded:!!l.loaded};});
+      if(Array.isArray(data.lines))data.lines.slice(0,lineDefs.length).forEach((l,i)=>{if(l&&typeof l.owned==='boolean')this.lines[i]={owned:l.owned,on:l.on!==false,grade:grades[l.grade]?l.grade:0,progress:finite(l.progress)?Math.min(1,l.progress):0,loaded:!!l.loaded,batch:grades[l.batch]?l.batch:l.grade,job:finite(l.job)?l.job:0};});
       const d=data.day;if(d&&finite(d.n)&&d.n>=1){for(const k of Object.keys(this.day))if(Number.isFinite(d[k]))this.day[k]=d[k];}else this.day={...this.day,n:Math.floor(this.playTime/DAY_LEN)+1,cashStart:this.cash,repStart:this.rep};
+      const w=data.workshop;
+      if(w){
+        const pack=v=>v&&Number.isInteger(v.grade)&&grades[v.grade]&&finite(v.length)?{grade:v.grade,length:v.length,quality:finite(v.quality)?Math.min(1,v.quality):1,order:finite(v.order)?v.order:0}:null;
+        this.workshop.slots=[0,1,2].map(i=>pack(w.slots?.[i]));
+        this.workshop.cargo=pack(w.cargo);
+        this.workshop.plan=[0,1,2].map(i=>finite(w.plan?.[i])?w.plan[i]:0);
+        this.workshop.layout=[0,1,2].map(i=>Number.isInteger(w.layout?.[i])&&w.layout[i]>=0&&w.layout[i]<=525?w.layout[i]:0);
+        for(const c of clients)if(finite(w.loyal?.[c]))this.workshop.loyal[c]=Math.floor(w.loyal[c]);
+        const m=w.market;
+        if(m&&clients.includes(m.client)&&[m.start,m.issued,m.done].every(finite))this.workshop.market={client:m.client,start:m.start,issued:m.issued,done:m.done};
+      }
       if(Array.isArray(data.messages))this.messages=data.messages.filter(m=>m&&typeof m.text==='string'&&finite(m.t)).slice(0,40).map(m=>({t:m.t,text:m.text.slice(0,140)}));
       if(Array.isArray(data.done))this.done=data.done.filter(id=>achievements.some(a=>a.id===id));
       // Anciennes sauvegardes : les objectifs déjà remplis sont validés sans prime rétroactive.

@@ -29,7 +29,10 @@ Chocs : un choc chargé au-delà de ~2 km/h abîme la bobine (état affiché dan
 Moteur de la bobine : l'accélération dépend du couple du moteur et de l'inertie de la bobine (I = m(R² + r²)/2). Une bobine pleine accélère et freine beaucoup plus lentement.
 
 PERSONNAGE, DÉCOR ET ENGINS
-Maj : courir. Espace : sauter (au volant : klaxon). Bouton ⤒ sur mobile.
+À pied : Maj pour courir, Espace ou ⤒ pour sauter.
+Au volant : Z/S ou ↑/↓ pour avancer et reculer. Q/D ou ←/→ pour braquer.
+Maj limite la vitesse pour manœuvrer. Espace freine et N klaxonne.
+Sur écran tactile : 🐢 bascule la vitesse de manœuvre. Maintenir ■ pour freiner.
 Animations : marche/course avec bassin, buste, coudes et genoux articulés, respiration, regard vers l'objectif, réception de saut amortie, poussée penchée du transpalette chargé, conducteur assis sur les chariots.
 Décor : garde-corps de zone, stock de bobines, grand rayonnage, seconde ligne avec presse de vulcanisation, bureau en mezzanine, gaines au plafond, panneaux de sécurité, pont roulant animé, colonne lumineuse d'état de la machine (vert : rotation, orange : arrêt, rouge : pleine, bleu : vide), poussière dans la lumière.
 Engins : modèles détaillés (timon, batterie, écran, mât, cabine, siège, volant, gyrophare, phares, « blue spot », aileron et néons pour le turbo).

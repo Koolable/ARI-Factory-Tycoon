@@ -135,7 +135,9 @@ setInterval(()=>{
   }
 },1000);
 server.listen(PORT,'0.0.0.0',()=>{
-  const ips=Object.values(os.networkInterfaces()).flat().filter(i=>i&&i.family==='IPv4'&&!i.internal).map(i=>i.address);
+  let interfaces={};
+  try{interfaces=os.networkInterfaces();}catch{}
+  const ips=Object.values(interfaces).flat().filter(i=>i&&i.family==='IPv4'&&!i.internal).map(i=>i.address);
   console.log('\n  ARI Factory Tycoon — serveur multijoueur prêt\n');
   console.log(`  Sur ce PC          : http://localhost:${PORT}/jeu-operateur.html`);
   for(const ip of ips)console.log(`  Pour tes amis (même réseau) : http://${ip}:${PORT}/jeu-operateur.html`);
