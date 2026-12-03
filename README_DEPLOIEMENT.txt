@@ -19,10 +19,10 @@ MULTIJOUEUR :
 - Les joueurs rejoignent la même salle par le bouton Multijoueur.
 - Une nouvelle salle commence avec une économie neuve.
 - Tant qu'un joueur reste connecté, la salle continue.
-- Une salle vide est supprimée et redémarre à zéro au prochain lancement.
+- Lorsque le dernier joueur quitte une salle, son usine est sauvegardée. Le même nom de salle la recharge.
 - La partie solo est stockée séparément dans le navigateur, et restaurée à la sortie du multi.
 
 IMPORTANT :
 - Cette version coopérative est expérimentale. Certains objets physiques et achats simultanés peuvent encore être désynchronisés.
-- Les sessions coop ne sont pas sauvegardées durablement et seront perdues si Render redémarre ou se met en veille.
+- Le serveur écrit les salles dans ~/.ari-factory-tycoon/salles. Pour reprendre après un redéploiement sur un hébergement à disque éphémère, configurez ARI_SAVE_DIR avec le chemin d’un volume persistant.
 - Le jeu solo est sauvegardé localement : une suppression des données du navigateur peut effacer cette sauvegarde.

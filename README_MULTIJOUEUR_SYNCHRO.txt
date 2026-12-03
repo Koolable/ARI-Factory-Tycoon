@@ -27,10 +27,10 @@ ROBUSTESSE
   le serveur confie l'usine à un autre joueur actif, qui reprend à partir du dernier état.
 - Ouvrir le menu, la boutique ou le bilan de journée ne met plus l'usine en pause pour les autres.
 - La partie SOLO n'est jamais écrasée : elle est mise de côté à l'entrée et restaurée à la sortie.
-- Une nouvelle salle démarre avec une usine neuve. Une salle vide est supprimée.
+- Une nouvelle salle démarre avec une usine neuve. Une salle déjà jouée recharge la dernière sauvegarde du serveur.
 
 LIMITES
-- L'usine commune n'est pas sauvegardée durablement : redémarrage ou veille de Render = remise à zéro.
+- Le serveur sauvegarde les salles toutes les dix secondes et au dernier départ. Sur un hébergement à disque éphémère, utilisez un volume persistant et la variable ARI_SAVE_DIR.
 - Pour une fluidité maximale, l'hôte doit garder la fenêtre du jeu visible (un onglet en arrière-plan
   est ralenti par le navigateur ; au-delà de 4 s sans nouvelles, un autre joueur devient hôte).
 - Partie entre amis : pas de protection contre la triche.

@@ -292,8 +292,25 @@ const Reel = (() => {
       this.belt.geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,1,-5.7),7);
       this.belt.geometry.boundingBox=new THREE.Box3(new THREE.Vector3(-.41,-.01,-12.3),new THREE.Vector3(.41,2.1,.8));
       this.guideMarks = [null, null];
+      if(state.galets){
+        this.guideOrigins=[this.brake.rotation.x,this.entry.rotation.x];
+        for(const [roller,r] of [[this.brake,.12],[this.entry,.08]]){
+          const stripe=new THREE.MeshStandardMaterial({color:0xf0af45,roughness:.54});
+          for(const side of [-1,1]){
+            const mark=new THREE.Mesh(new THREE.BoxGeometry(.006,r*.58,.014),stripe);
+            mark.position.set(side*.464,r*.50,0);roller.add(mark);
+          }
+          const seam=new THREE.Mesh(new THREE.BoxGeometry(.76,.0028,.009),stripe);
+          seam.position.y=r;roller.add(seam);
+        }
+      }
       this.paint(state);
       this.indicate(state.direction);
+    }
+    paintGuides(angles){
+      if(!this.guideOrigins)return;
+      this.brake.rotation.x=this.guideOrigins[0]+angles[0];
+      this.entry.rotation.x=this.guideOrigins[1]+angles[1];
     }
     showLayers(on) {for(const mesh of this.cheeks)mesh.visible=!on;}
     indicate(dir) {
@@ -324,6 +341,7 @@ const Reel = (() => {
       uploadRows(strip,0,state.route.length-1);
       strip.setDrawRange(0,(state.route.length-1)*24);
       // Après le passage de l’extrémité libre, le rouleau n’est plus entraîné.
+      if(state.galets){this.paintGuides(state.galets.items.map(g=>g.angle));return;}
       const guides = [[this.brake, brake.r, 1], [this.entry, entry.r, 10]];
       guides.forEach(([roller, radius, row], i) => {
         const mark = state.route[row]?.material ?? capacity;
@@ -391,7 +409,7 @@ const Reel = (() => {
       const z=guide.z,y=guide.y;
       bar([[z-.13,.12],[z,y],[z+.12,.12]],.055,"#709590");
       metal(z,y,guide.r-half);
-      const mark=state.route[row]?.material ?? capacity, a=mark/guide.r;
+      const mark=state.route[row]?.material ?? capacity, a=state.guideAngles?.[row===1?0:1]??mark/guide.r;
       line([[z,y],[z+.74*guide.r*Math.sin(a),y+.74*guide.r*Math.cos(a)]],"#6b6950",Math.max(1,scale*.012));
       disk(z,y,.024,"#536365");disk(z,y,.012,"#d7dfd9");
     }

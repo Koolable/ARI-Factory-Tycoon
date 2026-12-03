@@ -1,11 +1,11 @@
-ARI FACTORY TYCOON — ATELIER EXPRESS
+ARI FACTORY TYCOON — L’ATELIER EN ÉQUIPE
 
-Extrais le ZIP puis ouvre jeu-operateur.html pour jouer en solo. Pour jouer à plusieurs, lance node serveur.js et ouvre l’adresse affichée avec tes amis.
+Extrais le ZIP. Ouvre jeu-operateur.html pour jouer en solo. Pour jouer entre amis sur le même réseau, lance node serveur.js et ouvrez l’adresse de jeu affichée. Dans Multijoueur, choisissez le même nom de salle. Sur un hébergement Node, ouvrez tous le lien du jeu de cet hébergement. La salle sauvegarde l’usine sur le serveur. Revenez avec le même nom pour reprendre votre partie. Un nom de salle différent ouvre une autre usine.
 
-• Au début, tu es à portée du pupitre. Appuie sur E, choisis Enrouler et quitte le pupitre avec E. Le premier cycle automatique dure environ 1 min 20 s.
-• Clique sur le bouton vert de l’objectif pour lancer une tournée ou appuie sur J pour choisir. Sur place, utilise E ou le bouton à l’écran. Avec le scanner, appuie dans le vert. Pour le réglage, maintiens la commande et relâche-la dans le vert.
-• Chaque tournée réussie rapporte une prime et donne 16 secondes d’enroulement à cadence renforcée. Réussis les trois spécialités pour toucher 60 € supplémentaires. Tes meilleurs temps sont enregistrés.
-• En coop, la tournée, la prime et les records appartiennent à l’usine. Deux collègues peuvent se partager les contrôles. Le porteur de l’échantillon doit le remettre en personne à la magasinière.
+• Pour ta première livraison, clique sur « Livrer le petit rouleau ». À pied, suis les flèches vertes jusqu’à l’établi, puis jusqu’à la magasinière. En restant près de chaque poste, tu prends ou déposes le rouleau automatiquement. Tu as tout ton temps. La livraison rapporte 65 €.
+• À deux, lancez « Relais à deux » dans Multijoueur ou avec J. L’un prend le rouleau, les deux se rejoignent et l’autre le livre. Vous gagnez 160 € pour l’usine. Y ou « Ici ! » indique ta position aux autres pendant huit secondes.
+• Dans « Chasse aux balises », répartissez-vous les trois points bleus sur la carte. Approchez à pied pour les activer dans l’ordre que vous voulez. La prime est de 120 €, avec 30 € de plus si vous terminez en 35 secondes ou moins.
+• J donne aussi accès à la traçabilité et au réglage minute. Avec le scanner, appuie sur E dans le vert. Pour le réglage, maintiens E et relâche dans le vert. Une tournée réussie accélère l’enroulement de 50 % pendant 16 secondes de production. Les records sont communs à la salle.
 
 ARI FACTORY TYCOON — V2 : ACHAT, RÉCEPTION, VENTE
 

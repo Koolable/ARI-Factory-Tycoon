@@ -35,3 +35,11 @@
   .tour-card{grid-template-columns:minmax(0,1fr) auto;gap:3px 7px}
 }
 @media(max-width:510px){footer .footstatus{display:none}footer{min-width:0;gap:4px}}
+
+#teamChoices:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:7px;margin:12px 0}
+#teamChoices button{display:flex;justify-content:space-between;align-items:center;text-align:left;gap:8px;padding:12px;background:#1a3b37;color:#f0fbf4;border:1px solid #599c85;border-radius:8px}
+#teamChoices button:last-child{background:#1b3241;border-color:#5289a7}
+#teamChoices button span{font-size:.82em;white-space:nowrap;color:#c5e3d6}
+#teamChoices button:disabled{opacity:.52}
+#teamChoices button:enabled:hover{border-color:#e3f6ea}
+#pingBtn{font-weight:700;color:#c7ecff}

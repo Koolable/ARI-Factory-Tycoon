@@ -13,10 +13,53 @@ const HOST_TIMEOUT=4000,MAX_BODY=400000,MAX_PLAYERS=8;
 const rooms=new Map(); // salle → {players:Map(id→{res,last,name,seen}), host, world, eco, version, worldAt}
 const clean=(s,n)=>String(s||'').replace(/[^\p{L}\p{N} _\-'.]/gu,'').trim().slice(0,n);
 
-function room(r){if(!rooms.has(r))rooms.set(r,{players:new Map(),host:null,world:null,eco:null,version:0,worldAt:0});return rooms.get(r);}
+const crypto=require('crypto');
+const storageDir=path.resolve(process.env.ARI_SAVE_DIR||path.join(os.homedir(),'.ari-factory-tycoon','salles'));
+const savePath=name=>path.join(storageDir,crypto.createHash('sha256').update(name).digest('hex')+'.json');
+const validWorld=w=>w&&w.reel&&w.handling&&Number.isFinite(w.reel.length);
+const validEco=e=>e&&typeof e==='object'&&Number.isFinite(e.cash);
+function room(name){
+  if(rooms.has(name))return rooms.get(name);
+  const R={name,players:new Map(),host:null,world:null,eco:null,version:0,worldAt:0,checkpoint:null,dirty:false,storage:true,restored:false};
+  try{
+    fs.mkdirSync(storageDir,{recursive:true});fs.accessSync(storageDir,fs.constants.W_OK);
+  }catch{R.storage=false;}
+  try{
+    const data=JSON.parse(fs.readFileSync(savePath(name),'utf8'));
+    if(data.format===1&&validWorld(data.world)&&validEco(data.eco)){
+      R.world=data.world;R.eco=data.eco;R.version=Number.isSafeInteger(data.version)?data.version:0;R.restored=true;
+      Object.assign(R.world.handling,{driverId:null,autopilot:false,speed:0,turnRate:0});
+    }
+  }catch(e){if(e.code!=='ENOENT'){R.storage=false;console.warn('Lecture de la sauvegarde de salle impossible :',e.message);}}
+  rooms.set(name,R);return R;
+}
 const send=(c,msg)=>c.res.write(`data: ${JSON.stringify(msg)}\n\n`);
 function broadcast(R,from,msg){const data=`data: ${JSON.stringify({...msg,from})}\n\n`;for(const [id,c] of R.players)if(id!==from)c.res.write(data);}
-function announceHost(R){for(const c of R.players.values())send(c,{t:'host',id:R.host,hasWorld:!!R.world});}
+function saveRoom(R){
+  if(!R.dirty||!R.checkpoint)return true;
+  try{
+    fs.mkdirSync(storageDir,{recursive:true});const file=savePath(R.name),tmp=file+'.'+process.pid+'.tmp';
+    fs.writeFileSync(tmp,JSON.stringify(R.checkpoint),{mode:0o600});fs.renameSync(tmp,file);
+    R.dirty=false;
+    if(!R.storage){R.storage=true;broadcast(R,'',{t:'storage',ok:true});}
+    return true;
+  }catch(e){
+    if(R.storage){R.storage=false;console.warn('Écriture de la sauvegarde de salle impossible :',e.message);broadcast(R,'',{t:'storage',ok:false});}
+    return false;
+  }
+}
+function flushRooms(){
+  for(const [name,R] of rooms)if(saveRoom(R)&&!R.players.size)rooms.delete(name);
+}
+setInterval(flushRooms,10000).unref();
+process.on('exit',flushRooms);
+for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>process.exit(0));
+function hostMessage(R,id){
+  const msg={t:'host',id:R.host,hasWorld:!!R.world,storage:R.storage};
+  if(id===R.host&&R.world&&R.eco)msg.resume={world:R.world,eco:R.eco,v:R.version,restored:R.restored};
+  return msg;
+}
+function announceHost(R){for(const [id,c] of R.players)send(c,hostMessage(R,id));}
 function pickHost(R,except){
   // Le joueur le plus récemment actif devient hôte.
   let best=null;for(const [id,c] of R.players)if(id!==except&&(!best||c.seen>best[1].seen))best=[id,c];
@@ -39,15 +82,16 @@ const server=http.createServer((req,res)=>{
     for(const [pid,c] of R.players)if(c.last)res.write(`data: ${JSON.stringify({...c.last,from:pid})}\n\n`);
     const me={res,last:null,name,seen:Date.now()};R.players.set(id,me);
     if(!R.host||!R.players.has(R.host)){R.host=id;R.worldAt=Date.now();}
-    send(me,{t:'host',id:R.host,hasWorld:!!R.world});
-    if(R.world)send(me,{t:'world',v:R.version,world:R.world,eco:R.eco,from:R.host});
+    send(me,hostMessage(R,id));
+    if(R.host===id)R.restored=false;
+    if(R.world&&R.host!==id)send(me,{t:'world',v:R.version,world:R.world,eco:R.eco,from:R.host});
     broadcast(R,id,{t:'join',name});
     console.log(`+ ${name} a rejoint la salle ${r} (${R.players.size} joueur(s))`);
     const ping=setInterval(()=>res.write(': ping\n\n'),15000);
     req.on('close',()=>{
       clearInterval(ping);if(R.players.get(id)?.res!==res)return;
       R.players.delete(id);broadcast(R,id,{t:'leave',name});console.log(`- ${name} a quitté la salle ${r}`);
-      if(!R.players.size){rooms.delete(r);console.log(`↻ Salle ${r} terminée : la prochaine partie commune repart à zéro`);}
+      if(!R.players.size){R.host=null;if(saveRoom(R))rooms.delete(r);else R.restored=true;}
       else if(R.host===id)pickHost(R,id);
     });
     return;
@@ -66,8 +110,23 @@ const server=http.createServer((req,res)=>{
         case 'world':{ // état complet : seul l'hôte peut l'envoyer
           if(R.host!==id){res.writeHead(409);return res.end();}
           const w=msg.world;
-          if(!w||typeof w!=='object'||!w.reel||!w.handling||!Number.isFinite(w.reel.length)){res.writeHead(400);return res.end();}
-          R.world=w;if(msg.eco&&typeof msg.eco==='object')R.eco=msg.eco;R.version++;R.worldAt=Date.now();
+          if(!validWorld(w)){res.writeHead(400);return res.end();}
+          if(Number.isSafeInteger(msg.seq)&&msg.seq>0){
+            if(msg.seq<=(c.lastWorldSeq||0)){
+              // Un paquet de mouvement peut avoir doublé la dernière transaction.
+              if(validEco(msg.eco)&&msg.seq>(c.lastEcoSeq||0)){
+                c.lastEcoSeq=msg.seq;R.eco=msg.eco;
+                R.checkpoint={format:1,version:R.version,world:w,eco:R.eco};R.dirty=true;
+                broadcast(R,id,{t:'world',v:R.version,world:R.world,eco:R.eco});
+              }
+              break;
+            }
+            c.lastWorldSeq=msg.seq;if(validEco(msg.eco))c.lastEcoSeq=msg.seq;
+          }
+          R.world=w;R.version++;R.worldAt=Date.now();
+          if(validEco(msg.eco)){
+            R.eco=msg.eco;R.checkpoint={format:1,version:R.version,world:w,eco:R.eco};R.dirty=true;
+          }
           broadcast(R,id,{t:'world',v:R.version,world:w,eco:msg.eco});break;}
         case 'act':{ // action d'un invité → uniquement à l'hôte
           const h=R.players.get(R.host);
@@ -76,7 +135,13 @@ const server=http.createServer((req,res)=>{
         case 'note':case 'day':if(R.host===id)broadcast(R,id,msg);break;
         case 'c':msg.text=String(msg.text||'').slice(0,160);broadcast(R,id,msg);break;
         case 's':c.last=msg;broadcast(R,id,msg);break;
-        case 'e':broadcast(R,id,{t:'e',e:String(msg.e||'').slice(0,10)});break;
+        case 'e':{
+          const e=String(msg.e||'').slice(0,10);
+          if(e==='ici'){
+            if(Number.isFinite(msg.x)&&Number.isFinite(msg.z)&&Math.abs(msg.x)<=6&&msg.z>=-8&&msg.z<=6)
+              broadcast(R,id,{t:'e',e,x:msg.x,z:msg.z});
+          }else broadcast(R,id,{t:'e',e});
+          break;}
         case 'fx': // geste visible par toute la salle (coup, portage, lancer)
           broadcast(R,id,{t:'fx',k:String(msg.k||'').slice(0,8),to:clean(msg.to,24)});break;
         case 'hit':case 'carry':case 'throw':{ // coup, portage, lancer : uniquement au joueur visé
@@ -91,6 +156,7 @@ const server=http.createServer((req,res)=>{
   }
   // --- Fichiers du jeu ---
   let file;try{file=path.normalize(path.join(ROOT,decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname)));}catch{res.writeHead(400);return res.end();}
+  if(path.dirname(file)===storageDir&&/^[a-f0-9]{64}\.json(?:\.\d+\.tmp)?$/.test(path.basename(file))){res.writeHead(404);return res.end();}
   if(!file.startsWith(ROOT+path.sep)){res.writeHead(403);return res.end();}
   serveFile(req,res,file);
 });

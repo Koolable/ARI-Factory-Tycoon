@@ -60,8 +60,10 @@ class Manutention {
     const resistance=this.crr*mass*gravity;
     const effort=slowing?v.brake*(braking?1.55:throttle?1:.62)+resistance
       :Math.min(v.force,v.power/Math.max(.25,Math.abs(u)))-resistance;
-    const brakeLimit=(braking?4:throttle?3:1.75)*(1-.38*load.mass/mass);
-    const acceleration=Math.min(slowing?brakeLimit:2.6,Math.max(0,effort)/mass);
+    // Une charge posée sur les fourches limite aussi le démarrage des engins les plus puissants.
+    const loadFactor=1-.38*load.mass/mass;
+    const brakeLimit=(braking?4:throttle?3:1.75)*loadFactor;
+    const acceleration=Math.min(slowing?brakeLimit:2.6*loadFactor,Math.max(0,effort)/mass);
     const next=u+Math.sign(goal-u)*Math.min(Math.abs(goal-u),acceleration*dt);
     const travel=(u+next)*dt/2,axle=.49;
     const dYaw=travel*Math.sin(this.steer)/wheelbase,mid=c.yaw+dYaw/2;

@@ -30,6 +30,14 @@ const AnimationAtelier=(()=>{
       for(const n of [...arm.children]){
         if(n.name.startsWith('farm'+suffix)||n.name==='hand'+suffix)elbow.attach(n);
       }
+      // Le pli du coude répartit sa rotation sur plusieurs rangées du même tissu.
+      const sleeve=arm.getObjectByName('sleeve'+suffix);
+      if(sleeve){
+        const shirt=new THREE.SkinnedMesh(sleeve.geometry,sleeve.material);
+        shirt.name=sleeve.name;shirt.castShadow=shirt.receiveShadow=true;shirt.frustumCulled=false;
+        arm.remove(sleeve);arm.add(shirt);arm.updateWorldMatrix(true,true);
+        shirt.bind(new THREE.Skeleton([arm,elbow]));
+      }
       const hand=elbow.getObjectByName('hand'+suffix);
       arms.push({arm,elbow,side,hand,socket:hand.getObjectByName('palmSocket'+suffix),
         open:hand.getObjectByName('fingersOpen'+suffix),closed:hand.getObjectByName('fingersClosed'+suffix),
@@ -37,7 +45,8 @@ const AnimationAtelier=(()=>{
         startArm:new THREE.Quaternion(),startElbow:new THREE.Quaternion(),startHand:new THREE.Quaternion()});
     }
     return {root,legs,arms,spine,head,gaze:0,turn:0,lastYaw:null,tools:{},tool:'',grips:null,contactTime:0,
-      eyes:[root.getObjectByName('eyeL'),root.getObjectByName('eyeR')],pony:root.getObjectByName('ponytail')};
+      balance:{x:null,z:0,vx:0,vz:0,front:0,side:0},iris:[root.getObjectByName('irisL'),root.getObjectByName('irisR')],
+      delay:((root.id*37)%109)/41,eyes:[root.getObjectByName('eyeL'),root.getObjectByName('eyeR')],pony:root.getObjectByName('ponytail')};
   }
   // La cible est le centre du tube dans la main fermée. Résolution dans le repère du buste
   // pour tenir compte de la taille du personnage, du roulis et de l'inclinaison des épaules.
@@ -95,6 +104,10 @@ const AnimationAtelier=(()=>{
       add(new THREE.CylinderGeometry(.104,.104,.32,20),rubber,0,0,0).rotation.z=Math.PI/2;
       for(const x of [-.163,.163])add(new THREE.CylinderGeometry(.11,.11,.015,20),metal,x,0,0).rotation.z=Math.PI/2;
       add(new THREE.CylinderGeometry(.107,.107,.04,20),strap,0,0,0).rotation.z=Math.PI/2;
+      g.userData.grips=[1,-1].map(side=>{
+        add(new THREE.CylinderGeometry(.024,.024,.059,14),metal,side*.191,0,0).rotation.z=Math.PI/2;
+        const h=new THREE.Object3D();h.position.set(side*.195,0,0);h.rotation.set(.72,side*.17,side*.05);g.add(h);return h;
+      });
     }else if(kind==='scanner'){
       g.position.set(0,-.065,0);const dark=mat(0x20363d),trim=mat(0xf4ac35);
       add(B(.042,.09,.04),dark,0,-.008,0);
@@ -153,6 +166,17 @@ const AnimationAtelier=(()=>{
       hip.rotation.z=move*.025*Math.cos(s.phase)*side;
     }
   }
+  function balance(r,s,dt){
+    const b=r.balance,dx=b.x===null?0:s.x-b.x,dz=b.x===null?0:s.z-b.z;
+    b.x=s.x;b.z=s.z;
+    if(dt<=0)return b;
+    if(dt>.24||Math.hypot(dx,dz)>Math.max(.85,dt*6)){b.vx=b.vz=b.front=b.side=0;return b;}
+    const vx=dx/dt,vz=dz/dt,k=1-Math.exp(-7*dt);
+    const ax=(vx-b.vx)*7,az=(vz-b.vz)*7,sy=Math.sin(s.yaw),cy=Math.cos(s.yaw);
+    b.vx+=k*(vx-b.vx);b.vz+=k*(vz-b.vz);
+    b.front+=k*(clamp((-ax*sy-az*cy)*.019,-.13,.13)-b.front);
+    b.side+=k*(clamp((ax*cy-az*sy)*.014,-.10,.10)-b.side);return b;
+  }
   function pose(r,s,dt){
     const time=s.time,drive=!!s.drive,air=!!s.air,run=clamp(s.run||0,0,1);
     const move=s.seated||s.platform||air?0:clamp(s.move||0,0,1);
@@ -168,7 +192,9 @@ const AnimationAtelier=(()=>{
     r.lastYaw=s.yaw;r.turn=mix(r.turn,clamp(-yawDelta/Math.max(.016,dt)*.055,-.15,.15),1-Math.exp(-9*dt));
     const effort=s.effort||0,steer=clamp(s.steer||0,-1.4,1.4);
     let lean=-move*(.065+.17*run)-.47*crouch+(s.seated?.06:drive?-.08-.20*effort:0);
-    let twist=sn*(.12+.05*run)*move,bank=r.turn*move,look=s.look||0;
+    const weight=balance(r,s,dt),push=clamp(s.push||0,0,1);
+    if(!drive&&!air)lean-=weight.front+.16*push;
+    let twist=sn*(.12+.05*run)*move,bank=r.turn*move+(drive||air?0:weight.side),look=s.look||0;
     let tool=['scanner','wrench','sample','phone'].includes(s.tool)?s.tool:'';
     if(s.carry){tool='sample';lean-=.10;twist*=.35;}
     if(gesture==='scan')tool='scanner';
@@ -179,14 +205,17 @@ const AnimationAtelier=(()=>{
     r.spine.rotation.y=twist;r.spine.rotation.z=bank+move*.038*Math.cos(phase);
     r.gaze=mix(r.gaze,clamp(look,-1.05,1.05),1-Math.exp(-5*dt));
     r.head.rotation.set(-r.spine.rotation.x*.52+(s.panel?.18:0)+(picking?.22*reach:0),r.gaze,-r.spine.rotation.z*.58);
-    if(drive&&s.grips){
-      gripArms(r,s.grips,dt);
+    showTool(r,tool,time,gesture==='scan');
+    const carryGrips=s.carry&&tool==='sample'&&(!picking||gesture==='take'&&t>.54)?r.tools.sample.userData.grips:null;
+    if(drive&&s.grips||carryGrips){
+      gripArms(r,drive?s.grips:carryGrips,dt);
     }else{
       r.grips=null;
       for(const {arm,elbow,hand,side,open,closed} of r.arms){
         open.visible=true;closed.visible=false;
         let ax=-Math.cos(phase-.22)*side*(.42+.31*run)*move,el=.13+run*.85+move*.22;
         let az=side*.09,ay=0,wrist=0;
+        if(!drive&&!air&&push>.03){ax=mix(ax,.84,push);el=mix(el,.67,push);}
         if(s.armL||s.armR){
           const hold=side===1?s.armL:s.armR;if(hold){ax=hold[0];el=hold[1];}
         }
@@ -212,10 +241,10 @@ const AnimationAtelier=(()=>{
         hand.quaternion.slerp(normalRotation.setFromEuler(angles.set(0,0,wrist)),k);
       }
     }
-    const blink=Math.abs(((time+1.6)%4.4)-2.2);
+    const clock=time+r.delay,blink=Math.abs((clock%(4.1+.23*r.delay))-.55);
+    for(const iris of r.iris)if(iris){iris.position.x=clamp(r.gaze*.0026+.00055*Math.sin(clock*1.1),-.003,.003);iris.position.y=-.0006*(picking||s.panel?1:0);}
     for(const eye of r.eyes)if(eye)eye.scale.y=blink<.095?.1+.9*blink/.095:1;
     if(r.pony)r.pony.rotation.x=.45+.21*move*Math.sin(phase-.65)+.035*breath;
-    showTool(r,tool,time,gesture==='scan');
   }
   return {rig,pose,cycle};
 })();
