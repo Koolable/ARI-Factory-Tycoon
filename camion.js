@@ -50,6 +50,7 @@ class Camion {
       for(const dz of [-.55,.55])add(s,B(1.0,.14,.2),mat(0xb08a5a,{r:.9,m:0}),0,.07,dz);
       add(s,C(.71,.8,32),mat(0x24282a,{r:.85,m:0}),0,.74,0,0,0,Math.PI/2);
       const capMat=mat(0xa6afb2,{r:.35,m:.6});s.userData.cap=capMat;
+      AmbianceAtelier.flasque(capMat);
       for(const x of [-.42,.42])add(s,C(.74,.04,32),capMat,x,.74,0,0,0,Math.PI/2);
       add(s,C(.2,.9,16),chrome,0,.74,0,0,0,Math.PI/2);
       add(s,new THREE.TorusGeometry(.72,.02,6,32,Math.PI),orange,0,.74,0,0,Math.PI/2,0); // sangle

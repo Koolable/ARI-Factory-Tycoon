@@ -7,7 +7,7 @@ const Humain=(()=>{
   const HAIRS=[0x1c1612,0x3b2a1e,0x6b4a2e,0xc9a467,0x9a4a24,0x9a9a96];
   // Reflets d'environnement réduits : sinon la lumière de la halle délave les tissus et la peau.
   // Les couleurs sont données en sRGB : conversion en linéaire pour un rendu fidèle (sinon tout paraît délavé).
-  const lin=c=>new THREE.Color(c).convertSRGBToLinear();
+  const lin=c=>THREE.ColorManagement.legacyMode?new THREE.Color(c).convertSRGBToLinear():new THREE.Color(c);
   const mat=(c,r=.7,m=0,e)=>new THREE.MeshStandardMaterial({color:lin(c),roughness:r,metalness:m,envMapIntensity:m>.3?.6:.35,...(e?{emissive:lin(e),emissiveIntensity:.1}:{})});
   // Membre effilé aux extrémités arrondies (capsule conique) par révolution d'un profil.
   function capsule(r1,r2,len,seg=18){
@@ -67,6 +67,7 @@ const Humain=(()=>{
     if(f)for(const s of [-1,1])add(SPH(.05),o.office?vest:vest,s*.05,1.245,-.072,torso).scale.set(1.05,.8,.42);
     if(!o.office)for(const y of [1.11,1.26]){const r=vProf.reduce((a,[rr,yy])=>Math.abs(yy-y)<Math.abs(a[1]-y)?[rr,yy]:a,[0,9])[0]*1.08+.002;add(new THREE.CylinderGeometry(r,r,.034,28,1,true),refl,0,y,0,torso,'stripe'+y).scale.z=.72;}
     else{for(const s of [-1,1]){const l=add(new THREE.BoxGeometry(.035,.16,.006),shirt,s*.03,1.36,-.118,torso);l.rotation.z=s*.35;}}
+    if(typeof AmbianceAtelier!=='undefined')AmbianceAtelier.vetements(torso,[shirt,pants,vest],vProf,o.office);
     const back=new THREE.Mesh(new THREE.PlaneGeometry(.17,.085),new THREE.MeshStandardMaterial({map:logo(),roughness:.4}));back.position.set(0,1.185,f?.106:.124);torso.add(back);
     add(new THREE.CylinderGeometry(.058,.066,.04,18),shirt,0,1.445,0,torso).scale.z=.85; // col
     add(new THREE.BoxGeometry(.06,.05,.008),refl,f?.07:.075,1.3,-.12,torso);

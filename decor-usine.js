@@ -157,6 +157,7 @@ function decorUsineV3(scene){
   for(const [map,geom] of [[boxes,unit],[cyls,round]])for(const [color,matrices] of map){
     const metal=[ACIER,0xd3d9dc,0x9aa5a8,0x8f999c,0xa9b3b6,BLEU].includes(color);
     const m=new THREE.MeshStandardMaterial({color,roughness:metal?.42:.75,metalness:metal?.55:.08});
+    if(map===cyls&&gradeCaps.includes(color))AmbianceAtelier.flasque(m);
     const mesh=new THREE.InstancedMesh(geom,m,matrices.length);matrices.forEach((mt,i)=>mesh.setMatrixAt(i,mt));
     mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);lots.push(mesh);
   }

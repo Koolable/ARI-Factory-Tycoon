@@ -129,7 +129,7 @@ class Manutention {
     const cart=this.body=new THREE.Group(),wood=this.wood=new THREE.Group(),cargo=this.cargo=new THREE.Group();
     scene.add(cart,wood,cargo);
     this.wheels=[];this.kit=[];this.paintable=[];this.lamps=[];
-    const paint=mat(0xe6a026,{r:.42,m:.25});this.paintable.push(paint);
+    const paint=mat(0xe6a026,{r:.34,m:.32});this.paintable.push(paint);
     const steel=mat(0x3c4447,{r:.45,m:.6}),dark=mat(0x1e2426,{r:.7,m:.1}),chrome=mat(0xd3d9dc,{r:.18,m:.95}),rubber=mat(0x1b1f20,{r:.9,m:0});
     // Pièce optionnelle : visible seulement pour certains engins (0 manuel … 4 turbo).
     const only=(tiers,mesh)=>{mesh.userData.tiers=tiers;this.kit.push(mesh);return mesh;};
@@ -143,13 +143,17 @@ class Manutention {
         add(wheel,C(.04,.04,.102,12),chrome,0,0,0);
       }
     }
+    if(typeof AmbianceAtelier!=='undefined'){
+      rubber.bumpMap=AmbianceAtelier.motif('pneu');rubber.bumpScale=.002;rubber.roughnessMap=rubber.bumpMap;
+    }
     // Châssis / capot arrondi + bandes de sécurité jaune/noir.
     add(cart,B(.72,.22,.34),paint,0,.2,.6);
     add(cart,C(.17,.17,.72,24,1,false),paint,0,.31,.6,0,0,Math.PI/2).scale.set(1,1,.9);
     for(let i=0;i<6;i++)add(cart,B(.11,.07,.01),i%2?dark:mat(0xf2c230),-.30+i*.12,.17,.775,0,0,.5);
     const logo=document.createElement('canvas');logo.width=256;logo.height=96;const g=logo.getContext('2d');
     g.fillStyle='#ffc255';g.fillRect(0,0,256,96);g.fillStyle='#162227';g.font='900 64px sans-serif';g.textAlign='center';g.fillText('ARI',128,72);
-    const decal=new THREE.MeshStandardMaterial({map:new THREE.CanvasTexture(logo),roughness:.5});
+    const badgeMap=new THREE.CanvasTexture(logo);badgeMap.encoding=THREE.sRGBEncoding;badgeMap.anisotropy=4;
+    const decal=new THREE.MeshStandardMaterial({map:badgeMap,roughness:.48,metalness:.1});
     for(const x of [-.361,.361])add(cart,new THREE.PlaneGeometry(.22,.08),decal,x,.22,.6,0,Math.sign(x)*Math.PI/2,0);
     // Roue motrice / directrice centrale.
     this.steerHub=new THREE.Group();this.steerHub.position.set(0,.1,.66);cart.add(this.steerHub);
@@ -208,8 +212,15 @@ class Manutention {
     only(rider,add(cart,B(.84,.14,.9),dark,0,.28,1.12));                         // plancher
     only(rider,add(cart,B(.86,.62,.4),paint,0,.56,1.55));                         // contrepoids
     only(rider,add(cart,C(.2,.2,.86,20),paint,0,.87,1.55,0,0,Math.PI/2)).scale.set(1,.6,1);
-    only(rider,add(cart,B(.44,.09,.4),mat(0x23292b,{r:.85}),0,.62,1.2));          // siège
-    only(rider,add(cart,B(.44,.42,.08),mat(0x23292b,{r:.85}),0,.86,1.39,-.12,0,0));
+    if(typeof AmbianceAtelier!=='undefined'){
+      only(rider,add(cart,new THREE.PlaneGeometry(.76,.33),AmbianceAtelier.plaqueEngin(),0,.60,1.753));
+      const reflect=mat(0xc84931,{r:.31,m:.16,e:0xa83826,ei:.20});
+      for(const x of [-.35,.35])only(rider,add(cart,B(.1,.05,.018),reflect,x,.84,1.729));
+    }
+    const seat=mat(0x323d42,{r:.82,m:.04});
+    if(typeof AmbianceAtelier!=='undefined'){seat.bumpMap=AmbianceAtelier.motif('siege');seat.bumpScale=.003;}
+    only(rider,add(cart,B(.44,.09,.4),seat,0,.62,1.2));          // siège
+    only(rider,add(cart,B(.44,.42,.08),seat,0,.86,1.39,-.12,0,0));
     only(rider,add(cart,C(.03,.03,.5,10),steel,0,.78,.84,-.5,0,0));                // colonne de direction
     const columnTop=only(rider,new THREE.Group());columnTop.position.set(0,1.02,.76);
     columnTop.rotation.x=-.95;cart.add(columnTop);
