@@ -410,14 +410,14 @@ function actorWork(){
 }
 function animateActor(dt){
   anim.t+=dt;
-  const drive=handling.driving,tier=economy.vehicle,sp=Math.hypot(footVelocity.x,footVelocity.z);
+  const drive=handling.driving,sp=Math.hypot(footVelocity.x,footVelocity.z);
   const run=Math.min(1,Math.max(0,(sp-2.15)/1.45));
   anim.land=Math.max(0,anim.land-dt*3.1);anim.squash=Math.max(0,anim.squash-dt*4);
   const a=goal?.target?Math.atan2(player.x-goal.target.x,player.z-goal.target.z)-player.yaw:0;
   const look=goal?.target?Math.atan2(Math.sin(a),Math.cos(a))*(1-.65*stride):Math.sin(anim.t*.45)*.34*(1-stride);
   AnimationAtelier.pose(localRig,{...actorWork(),x:player.x,y:player.y,z:player.z,yaw:player.yaw,time:anim.t,phase,
     move:drive?Math.min(1,Math.abs(handling.speed)/1.1):stride,run,air:player.y>.005,vy:player.vy,drive,
-    seated:drive&&tier>=3,platform:drive&&tier===2,backward:drive&&handling.speed<-.08,steer:handling.steer,
+    ...(drive?handling.driverPose():null),
     effort:drive?Math.min(1,cargo().mass/900)*Math.min(1,Math.abs(handling.speed)*2):0,
     land:Math.max(anim.squash,.85*anim.land),look,panel},dt);
 }
@@ -445,9 +445,10 @@ function mpVisualAngle(){
 function draw3(dt){
   const w=stage.clientWidth,h=stage.clientHeight,pr=renderer.getPixelRatio();
   if(renderer.domElement.width!==Math.floor(w*pr)||renderer.domElement.height!==Math.floor(h*pr)){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
-  followCamera(dt);animateActor(dt);animateExtras(dt);friendPose(actor,ko.t>0,!!ko.carriedBy,player.yaw,anim.t);if(carrying)for(const a of arms){a.arm.rotation.x=2.7;a.elbow.rotation.x=.5;}
-  anim.throwT=Math.max(0,(anim.throwT||0)-dt);if(anim.throwT>0)for(const a of arms){a.arm.rotation.x=2.3;a.elbow.rotation.x=.15;}
-  if(anim.punch>0){const R=arms.find(a=>a.side===-1);if(R){R.arm.rotation.x=1.6;R.elbow.rotation.x=.05;}spine.rotation.y-=.25;}updateNpcs(dt);updatePuffs(dt);drawMinimap();camion?.update(dt,economy.truck,GRADE_COLORS,economy.effect('fleet'),handling.cart);decor?.tick(dt,{broken:!!economy.broken,running:mounted()&&reel.moving,full:mounted()&&reel.percent===100,empty:!hasReel()});
+  handling.paint(reel.radius);
+  followCamera(dt);animateActor(dt);animateExtras(dt);friendPose(actor,ko.t>0,!!ko.carriedBy,player.yaw,anim.t);if(carrying&&!handling.driving)for(const a of arms){a.arm.rotation.x=2.7;a.elbow.rotation.x=.5;}
+  anim.throwT=Math.max(0,(anim.throwT||0)-dt);if(anim.throwT>0&&!handling.driving)for(const a of arms){a.arm.rotation.x=2.3;a.elbow.rotation.x=.15;}
+  if(anim.punch>0&&!handling.driving){const R=arms.find(a=>a.side===-1);if(R){R.arm.rotation.x=1.6;R.elbow.rotation.x=.05;}spine.rotation.y-=.25;}updateNpcs(dt);updatePuffs(dt);drawMinimap();camion?.update(dt,economy.truck,GRADE_COLORS,economy.effect('fleet'),handling.cart);decor?.tick(dt,{broken:!!economy.broken,running:mounted()&&reel.moving,full:mounted()&&reel.percent===100,empty:!hasReel()});
   const t=1-Math.exp(-4.2*dt),narrow=Math.max(1,Math.min(1.7,1.18/camera.aspect));
   const driving=handling.driving&&!panel,lead=driving?Math.max(-.55,Math.min(.9,handling.speed*.38)):0;
   const work=goal?.tour&&tourUI.key&&!panel&&!driving?goal.target:null;
@@ -458,7 +459,7 @@ function draw3(dt){
   const zoom=panel?1:camZoom*(1-.15*anim.focus),dist=(panel?5.7:5)*narrow*zoom,[ox,oz]=panel?[.5547,-.83205]:rot(.5547,-.83205,camYaw);
   desired.set(fx+ox*dist,(panel?3.7:3.35)*narrow*zoom,fz+oz*dist);camera.position.lerp(desired,t);camera.lookAt(aim);
   if(shake>0){const k=shake*shake*.09;camera.position.x+=(Math.random()-.5)*k;camera.position.y+=(Math.random()-.5)*k;camera.position.z+=(Math.random()-.5)*k;shake=Math.max(0,shake-dt*2.2);}
-  handling.paint(reel.radius);applySway();updateWorld(dt);
+  applySway();updateWorld(dt);
   if(stockModel){stockModel.visible=stockReady();if(stockReady())stockColor.color.setHex(Tycoon.grades[economy.order.grade].color===0xffffff?0x9ca9ad:Tycoon.grades[economy.order.grade].color);}
   renderer.render(scene,camera);
   if(goal?.target){projected.set(goal.target.x,1.5,goal.target.z).project(camera);placePin((projected.x+1)*w/2,(1-projected.y)*h/2,projected.z>=-1&&projected.z<=1);}else placePin(0,0,false);
@@ -1119,7 +1120,7 @@ function driverTick(dt){
   const last=drv.i===drv.path.length-1,brake=last?Math.sqrt(2*deceleration*d):vmax;
   const targetSpeed=Math.min(vmax,brake);
   drv.speed+=Math.sign(targetSpeed-drv.speed)*Math.min(Math.abs(targetSpeed-drv.speed),(targetSpeed<drv.speed?deceleration:acceleration)*dt);
-  const step=Math.min(d,drv.speed*dt);
+  const step=Math.min(d,drv.speed*dt),previousYaw=c.yaw;
   if(d>1e-4){
     const contact=vehicleContact(palletBoxes(),cargo().mass),before=contact(c.x,c.z,c.yaw);
     const advance=(angle)=>{
@@ -1137,6 +1138,8 @@ function driverTick(dt){
     }
     handling.wheelPhase-=step/.085;
   }
+  const steerGoal=c.yaw===previousYaw?0:Math.sign(c.yaw-previousYaw)*Math.min(handling.spec.maxSteer,Math.abs(diff));
+  handling.steer+=Math.sign(steerGoal-handling.steer)*Math.min(Math.abs(steerGoal-handling.steer),handling.spec.steerRate*dt);
   handling.speed=drv.speed;
   if(d<(last?.05:.25)){drv.i++;if(drv.i>=drv.path.length)arrive();}
 }
@@ -1191,7 +1194,7 @@ function npcGoal(id,on){
   if(id==='sales')return {x:9.7,z:8.0,y:3.14,yaw:Math.PI*.8,snap:true,armL:[.2,.3],armR:on?[2.3,2.5]:[.2,.3]};
   if(id==='tech'){if(on&&economy.repair)return {x:1.85,z:-1.0,yaw:-Math.PI/2,armL:[1.5+Math.sin(t*7)*.25,.6],armR:[1.7+Math.cos(t*7)*.25,.5]};return {x:-1.9,z:-2.25,yaw:Math.PI};}
   // Cariste : au poste de conduite pendant le pilotage automatique, sinon il revient à sa place.
-  if(handling.autopilot&&!handling.driving){const h=handling.handle(),tier=economy.vehicle;return {x:h.x,z:h.z,yaw:handling.cart.yaw,snap:true,drive:true,seated:tier>=3,y:tier>=3?-.22:tier===2?.14:0,armL:tier>=3?[.85,.75]:[1.05,.3],armR:tier>=3?[.85,.75]:[1.05,.3]};}
+  if(handling.autopilot&&!handling.driving&&!MP.driverId)return {...handling.driverPose(),snap:true};
   return {x:5.45,z:-.4,yaw:-Math.PI/2};
 }
 function updateNpcs(dt){
@@ -1223,7 +1226,7 @@ function updateNpcs(dt){
     const yaw=Math.atan2(n.pos.x-player.x,n.pos.z-player.z)-n.yaw,nearby=Math.hypot(player.x-n.pos.x,player.z-n.pos.z)<2.7;
     const tool=st.on&&!moving?(s.id==='tech'&&economy.repair?'wrench':s.id==='buyer'?'scanner':s.id==='sales'?'phone':''):'';
     AnimationAtelier.pose(n.rig,{...n.pos,y:g.drive?0:g.y||0,yaw:n.yaw,time:n.t,phase:n.phase,move:n.amp,
-      drive:g.drive,seated:g.seated,platform,steer:handling.steer,backward:g.drive&&handling.speed<-.08,tool,gesture:tool==='wrench'?'adjust':'',
+      drive:g.drive,seated:g.seated,platform,grips:g.grips,steer:handling.steer,backward:g.backward,tool,gesture:tool==='wrench'?'adjust':'',
       panel:!moving&&s.id==='operator'&&!!g.face,armL:moving?null:g.armL,armR:moving?null:g.armR,
       look:nearby&&!moving?Math.atan2(Math.sin(yaw),Math.cos(yaw)):Math.sin(n.t*.62)*.2},dt);
   }
@@ -1858,7 +1861,7 @@ function animateExtras(dt){
   if(!spine||!arms.length)return;
   extra.press=Math.max(0,extra.press-dt);
   const engaged=actorWork();
-  if(engaged.gesture||engaged.tool||engaged.carry){extra.act=null;extra.idle=0;return;}
+  if(handling.driving||engaged.gesture||engaged.tool||engaged.carry){extra.act=null;extra.idle=0;return;}
   const moving=stride>.2||handling.driving||panel||player.y>0;
   extra.idle=moving?0:extra.idle+dt;
   if(extra.idle>7&&!extra.act){extra.act=['watch','stretch','scratch','look'][Math.floor(Math.random()*4)];extra.actT=0;}
@@ -2265,24 +2268,29 @@ function updateRemotes(dt){
   for(const p of MP.players.values()){
     if(!p.obj)continue;
     const s=p.target,k=1-Math.exp(-12*dt),ox=p.pos.x,oz=p.pos.z,oy=p.pos.y;
-    p.pos.x+=(s.x-ox)*k;p.pos.z+=(s.z-oz)*k;p.pos.y+=((s.y||0)-oy)*k;
-    p.pos.yaw+=Math.atan2(Math.sin(s.yaw-p.pos.yaw),Math.cos(s.yaw-p.pos.yaw))*k;
-    const travel=Math.hypot(p.pos.x-ox,p.pos.z-oz),v=dt>0?travel/dt:0,run=Math.min(1,Math.max(0,(v-2.15)/1.45));
+    const driving=!handling.driving&&!s.ko&&!s.cr&&MP.driverId===p.id;
+    if(driving)Object.assign(p.pos,handling.handle(),{y:0});
+    else{
+      p.pos.x+=(s.x-ox)*k;p.pos.z+=(s.z-oz)*k;p.pos.y+=((s.y||0)-oy)*k;
+      p.pos.yaw+=Math.atan2(Math.sin(s.yaw-p.pos.yaw),Math.cos(s.yaw-p.pos.yaw))*k;
+    }
+    const travel=driving?Math.abs(handling.speed)*dt:Math.hypot(p.pos.x-ox,p.pos.z-oz);
+    const v=dt>0?travel/dt:0,run=driving?0:Math.min(1,Math.max(0,(v-2.15)/1.45));
     p.phase+=travel*2*Math.PI/AnimationAtelier.cycle(run);p.amp=ease(p.amp,Math.min(1,v/1.35),12,dt);
     const t=performance.now()/1000,g=s.gesture,d=Object.hasOwn(gestureTime,g)?gestureTime[g]:0;
     const progress=d?Math.min(1,(Number(s.poseT)||0)+(t-p.receivedAt)/d):1;
     p.cheer=Math.max(0,p.cheer-dt);
     AnimationAtelier.pose(p.rig,{...p.pos,time:t,phase:p.phase,move:p.amp,run,air:p.pos.y>.04,vy:dt?(p.pos.y-oy)/dt:0,
-      drive:s.drv,seated:s.drv&&s.veh>=3,platform:s.drv&&s.veh===2,backward:s.reverse,steer:Number(s.steer)||0,
+      ...(driving?handling.driverPose():null),
       panel:s.panel,carry:s.sample,tool:s.tool,gesture:p.cheer?'celebrate':progress<1?g:'',
       gestureT:p.cheer?1-p.cheer/1.6:progress},dt);
     friendPose(p.obj,!!s.ko,!!s.cr,p.pos.yaw,t);
     p.punchT=Math.max(0,(p.punchT||0)-dt);p.throwT=Math.max(0,(p.throwT||0)-dt);p.hitT=Math.max(0,(p.hitT||0)-dt);
-    for(const {arm,elbow,side} of p.rig.arms){
+    if(!driving)for(const {arm,elbow,side} of p.rig.arms){
       if(p.punchT>0&&side<0){arm.rotation.x=1.6;elbow.rotation.x=.05;}
       else if(p.throwT>0||s.ca){arm.rotation.x=s.ca?2.7:2.3;elbow.rotation.x=s.ca?.5:.15;}
     }
-    if(p.hitT)p.rig.spine.rotation.x+=.22*Math.sin(p.hitT*20);
+    if(!driving&&p.hitT)p.rig.spine.rotation.x+=.22*Math.sin(p.hitT*20);
     if(p.bubble){p.bubbleT-=dt;if(p.bubbleT<=0){p.obj.remove(p.bubble);disposeObj(p.bubble);p.bubble=null;}}
     if(p.blob)p.blob.position.set(p.pos.x,.007,p.pos.z);
   }
@@ -2534,12 +2542,18 @@ function buildWorkWorld(){
     g.userData.band=bandMat;return g;
   }
   for(let i=0;i<3;i++){
-    const g=new THREE.Group(),sign=placard('CASE '+(i+1),1.25,.44);sign.rotation.x=-Math.PI/2;sign.position.set(-.65,.025,0);g.add(sign);
-    const c=document.createElement('canvas');c.width=256;c.height=192;
-    const ctx=c.getContext('2d');ctx.strokeStyle='#e7b958';ctx.lineWidth=7;
-    ctx.setLineDash([35,12]);ctx.strokeRect(6,6,244,180);
-    const pad=new THREE.Mesh(new THREE.PlaneGeometry(1.43,1.08),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false}));
-    pad.rotation.x=-Math.PI/2;pad.position.y=.009;g.add(pad);
+    const g=new THREE.Group(),c=document.createElement('canvas');c.width=512;c.height=384;
+    const ctx=c.getContext('2d');ctx.translate(c.width/2,c.height/2);
+    ctx.strokeStyle='#e7b958';ctx.lineWidth=12;ctx.setLineDash([70,24]);
+    ctx.strokeRect(-244,-180,488,360);
+    // La plaque et le cadre partagent le centre de la même texture, même après un déplacement.
+    ctx.fillStyle='#153837';ctx.fillRect(-202,-68,404,136);
+    ctx.fillStyle='#ffe193';ctx.font='bold 56px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('CASE '+(i+1),0,0);
+    const texture=new THREE.CanvasTexture(c);
+    texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    const pad=new THREE.Mesh(new THREE.PlaneGeometry(1.43,1.08),new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false}));
+    pad.rotation.x=-Math.PI/2;pad.position.y=.019;g.add(pad);
     const item=pallet();g.add(item);scene.add(g);workSlots.push({g,item});
   }
   cartPack=pallet();scene.add(cartPack);

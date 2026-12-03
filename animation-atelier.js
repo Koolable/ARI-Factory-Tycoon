@@ -30,10 +30,56 @@ const AnimationAtelier=(()=>{
       for(const n of [...arm.children]){
         if(n.name.startsWith('farm'+suffix)||n.name==='hand'+suffix)elbow.attach(n);
       }
-      arms.push({arm,elbow,side,hand:elbow.getObjectByName('hand'+suffix)});
+      const hand=elbow.getObjectByName('hand'+suffix);
+      arms.push({arm,elbow,side,hand,socket:hand.getObjectByName('palmSocket'+suffix),
+        open:hand.getObjectByName('fingersOpen'+suffix),closed:hand.getObjectByName('fingersClosed'+suffix),
+        upper:elbow.position.length(),lower:hand.position.length(),
+        startArm:new THREE.Quaternion(),startElbow:new THREE.Quaternion(),startHand:new THREE.Quaternion()});
     }
-    return {root,legs,arms,spine,head,gaze:0,turn:0,lastYaw:null,tools:{},tool:'',
+    return {root,legs,arms,spine,head,gaze:0,turn:0,lastYaw:null,tools:{},tool:'',grips:null,contactTime:0,
       eyes:[root.getObjectByName('eyeL'),root.getObjectByName('eyeR')],pony:root.getObjectByName('ponytail')};
+  }
+  // La cible est le centre du tube dans la main fermée. Résolution dans le repère du buste
+  // pour tenir compte de la taille du personnage, du roulis et de l'inclinaison des épaules.
+  const down=new THREE.Vector3(0,-1,0),inverseSpine=new THREE.Matrix4(),spineRotation=new THREE.Quaternion();
+  const axis=new THREE.Vector3(),pole=new THREE.Vector3(),upper=new THREE.Vector3(),lower=new THREE.Vector3();
+  const wrist=new THREE.Vector3(),offset=new THREE.Vector3(),scale=new THREE.Vector3();
+  const aimUpper=new THREE.Quaternion(),aimElbow=new THREE.Quaternion(),aimHand=new THREE.Quaternion();
+  const gripRotation=new THREE.Quaternion(),normalRotation=new THREE.Quaternion(),angles=new THREE.Euler();
+  function gripArms(r,grips,dt){
+    const changed=r.grips!==grips;
+    if(changed){r.contactTime=0;r.grips=grips;}
+    r.contactTime=Math.min(.18,r.contactTime+dt);
+    const blend=smooth(r.contactTime/.18);
+    r.spine.updateWorldMatrix(true,false);
+    inverseSpine.copy(r.spine.matrixWorld).invert();
+    r.spine.matrixWorld.decompose(wrist,spineRotation,scale);spineRotation.invert();
+    for(let i=0;i<r.arms.length;i++){
+      const limb=r.arms[i],{arm,elbow,hand,socket,side}=limb,grip=grips[i];
+      if(changed){limb.startArm.copy(arm.quaternion);limb.startElbow.copy(elbow.quaternion);limb.startHand.copy(hand.quaternion);}
+      grip.updateWorldMatrix(true,false);
+      grip.matrixWorld.decompose(wrist,gripRotation,scale);
+      gripRotation.premultiply(spineRotation);
+      wrist.applyMatrix4(inverseSpine).sub(offset.copy(socket.position).applyQuaternion(gripRotation));
+      axis.subVectors(wrist,arm.position);
+      const distance=clamp(axis.length(),Math.abs(limb.upper-limb.lower)+.0001,limb.upper+limb.lower-.0001);
+      axis.normalize();
+      // Le coude reste sous la main et à l'extérieur du torse, y compris au braquage maximal.
+      pole.set(side*.51,-.89,.38);pole.addScaledVector(axis,-pole.dot(axis));
+      if(pole.lengthSq()<.00001)pole.set(1,0,0).addScaledVector(axis,-axis.x);
+      pole.normalize();
+      const along=(limb.upper**2-limb.lower**2+distance**2)/(2*distance);
+      upper.copy(axis).multiplyScalar(along).addScaledVector(pole,Math.sqrt(Math.max(0,limb.upper**2-along**2)));
+      lower.copy(axis).multiplyScalar(distance).sub(upper).normalize();
+      aimUpper.setFromUnitVectors(down,upper.normalize());
+      lower.applyQuaternion(aimElbow.copy(aimUpper).invert());
+      aimElbow.setFromUnitVectors(down,lower);
+      aimHand.copy(aimUpper).multiply(aimElbow).invert().multiply(gripRotation);
+      arm.quaternion.slerpQuaternions(limb.startArm,aimUpper,blend);
+      elbow.quaternion.slerpQuaternions(limb.startElbow,aimElbow,blend);
+      hand.quaternion.slerpQuaternions(limb.startHand,aimHand,blend);
+      limb.open.visible=blend<.66;limb.closed.visible=!limb.open.visible;
+    }
   }
   function accessory(r,kind){
     const mount=kind==='sample'?r.spine:r.arms[1].hand;
@@ -114,7 +160,7 @@ const AnimationAtelier=(()=>{
     const k=1-Math.exp(-22*dt),kFast=1-Math.exp(-36*dt);
     const gesture=s.gesture||'',t=clamp(s.gestureT||0,0,1),reach=Math.sin(Math.PI*t);
     const picking=gesture==='take'||gesture==='give',crouch=Math.max(s.land||0,picking?reach*.82:0);
-    const lift=s.seated?-.24:s.platform?.14:air?0:-.008-move*(.062+.027*run)+
+    const lift=s.seated?.685-.92*r.root.scale.y:s.platform?.14:air?0:-.008-move*(.062+.027*run)+
       (.018+.013*run)*move*Math.cos(phase*2)-.17*crouch;
     r.root.position.set(s.x,s.y+lift,s.z);r.root.rotation.set(0,s.yaw,0);
     legsPose(r,s,move,run,s.platform?0:lift,kFast);
@@ -133,36 +179,38 @@ const AnimationAtelier=(()=>{
     r.spine.rotation.y=twist;r.spine.rotation.z=bank+move*.038*Math.cos(phase);
     r.gaze=mix(r.gaze,clamp(look,-1.05,1.05),1-Math.exp(-5*dt));
     r.head.rotation.set(-r.spine.rotation.x*.52+(s.panel?.18:0)+(picking?.22*reach:0),r.gaze,-r.spine.rotation.z*.58);
-    for(const {arm,elbow,hand,side} of r.arms){
-      let ax=-Math.cos(phase-.22)*side*(.42+.31*run)*move,el=.13+run*.85+move*.22;
-      let az=side*.09,ay=0,wrist=0;
-      if(s.armL||s.armR){
-        const hold=side===1?s.armL:s.armR;if(hold){ax=hold[0];el=hold[1];}
+    if(drive&&s.grips){
+      gripArms(r,s.grips,dt);
+    }else{
+      r.grips=null;
+      for(const {arm,elbow,hand,side,open,closed} of r.arms){
+        open.visible=true;closed.visible=false;
+        let ax=-Math.cos(phase-.22)*side*(.42+.31*run)*move,el=.13+run*.85+move*.22;
+        let az=side*.09,ay=0,wrist=0;
+        if(s.armL||s.armR){
+          const hold=side===1?s.armL:s.armR;if(hold){ax=hold[0];el=hold[1];}
+        }
+        if(air){ax=.8+clamp((s.vy||0)/4,-1,1)*.52+side*.32;az=side*.26;el=.65;}
+        if(s.panel){ax=.55+(side<0?.12*Math.sin(time*2.7):0);el=1.06;}
+        if(s.carry||picking){
+          const gathering=picking?reach:0;
+          ax=.49+gathering*.53;el=1.18-gathering*.46;az=-side*.13;ay=side*.18;
+        }
+        if(tool==='phone'&&side<0){ax=.8;el=1.85;ay=.23;wrist=-.27;}
+        if(tool==='scanner'&&side<0){
+          ax=.93+.13*Math.sin(time*3.4);el=.56;ay=.23*Math.sin(time*4);wrist=.13*Math.sin(time*6);
+        }
+        if(tool==='wrench'){
+          const pull=gesture==='adjust'?(1-Math.cos(time*7))*.5:.08;
+          ax=side<0?1.13+.28*pull:.74;el=side<0?.64-.32*pull:.86;ay=side<0?-.2:.1;wrist=side<0?.58*pull:0;
+        }
+        if(gesture==='receive'){ax=.66+.54*reach;el=1.02-.57*reach;az=-side*.11;ay=side*.16;}
+        if(gesture==='lever'&&side<0){ax=mix(ax,1.49,reach);el=mix(el,.2,reach);}
+        if(gesture==='celebrate'&&!drive){ax=mix(ax,2.85,reach);el=.45;az=side*.30;}
+        arm.quaternion.slerp(normalRotation.setFromEuler(angles.set(ax,ay,az)),k);
+        elbow.quaternion.slerp(normalRotation.setFromEuler(angles.set(el,0,0)),k);
+        hand.quaternion.slerp(normalRotation.setFromEuler(angles.set(0,0,wrist)),k);
       }
-      if(air){ax=.8+clamp((s.vy||0)/4,-1,1)*.52+side*.32;az=side*.26;el=.65;}
-      if(drive){
-        const wheel=steer*(s.seated?.48:.12);
-        ax=(s.seated?.94:1.04)+side*wheel+.17*effort;el=(s.seated?.68:.39)-side*wheel*.53;
-        az=side*(s.seated?.06:.12);ay=-wheel*.35;
-      }else if(s.panel){ax=.55+(side<0?.12*Math.sin(time*2.7):0);el=1.06;}
-      if(s.carry||picking){
-        const gathering=picking?reach:0;
-        ax=.49+gathering*.53;el=1.18-gathering*.46;az=-side*.13;ay=side*.18;
-      }
-      if(tool==='phone'&&side<0){ax=.8;el=1.85;ay=.23;wrist=-.27;}
-      if(tool==='scanner'&&side<0){
-        ax=.93+.13*Math.sin(time*3.4);el=.56;ay=.23*Math.sin(time*4);wrist=.13*Math.sin(time*6);
-      }
-      if(tool==='wrench'){
-        const pull=gesture==='adjust'?(1-Math.cos(time*7))*.5:.08;
-        ax=side<0?1.13+.28*pull:.74;el=side<0?.64-.32*pull:.86;ay=side<0?-.2:.1;wrist=side<0?.58*pull:0;
-      }
-      if(gesture==='receive'){ax=.66+.54*reach;el=1.02-.57*reach;az=-side*.11;ay=side*.16;}
-      if(gesture==='lever'&&side<0){ax=mix(ax,1.49,reach);el=mix(el,.2,reach);}
-      if(gesture==='celebrate'&&!drive){ax=mix(ax,2.85,reach);el=.45;az=side*.30;}
-      arm.rotation.x=mix(arm.rotation.x,ax,k);elbow.rotation.x=mix(elbow.rotation.x,el,k);
-      arm.rotation.y=mix(arm.rotation.y,ay,k);arm.rotation.z=mix(arm.rotation.z,az,k);
-      hand.rotation.z=mix(hand.rotation.z,wrist,k);
     }
     const blink=Math.abs(((time+1.6)%4.4)-2.2);
     for(const eye of r.eyes)if(eye)eye.scale.y=blink<.095?.1+.9*blink/.095:1;

@@ -9,11 +9,22 @@ class Manutention {
     this.location='machine';
     this.ground=null;
     this.transfer=null;
+    this.tier=0;
     this.spec=null; // Engin choisi dans la boutique de véhicules (masse, effort, puissance…).
     this.steer=0;this.crr=.008;this.impact=0;this.lateral=0;this.tip=0;
   }
+  get tillerAngle(){return -this.steer*(this.tier===2?.40:.64);}
   handle(c=this.cart) {
-    return {x:c.x+1.23*Math.sin(c.yaw),z:c.z+1.23*Math.cos(c.yaw)};
+    // Sur les transpalettes, les pieds accompagnent légèrement le déplacement du timon.
+    const walking=this.tier<2,turn=this.tillerAngle;
+    const x=walking?.47*Math.sin(turn):0;
+    const z=walking?1.43-.24*(1-Math.cos(turn)):this.tier===2?1.23:1.18;
+    const sn=Math.sin(c.yaw),cs=Math.cos(c.yaw);
+    return {x:c.x+x*cs+z*sn,z:c.z-x*sn+z*cs,yaw:c.yaw+(walking?.55*turn:this.tier===2?.14*turn:0)};
+  }
+  driverPose(){
+    return {...this.handle(),y:0,air:false,drive:true,seated:this.tier>=3,platform:this.tier===2,
+      steer:this.steer,backward:this.speed<-.08,grips:this.grips};
   }
   atDock() {
     const {x,z}=this.cart;
@@ -31,7 +42,7 @@ class Manutention {
     if(this.driving){if(!this.rolling){this.driving=false;this.turnRate=this.speed=0;}return;}
     const h=this.handle();
     if(!this.inReach(p)||!clear(h.x,h.z,.22))return;
-    Object.assign(p,h,{yaw:this.cart.yaw});this.driving=true;
+    Object.assign(p,h);this.driving=true;
   }
   get rolling(){return Math.abs(this.speed)>.035||Math.abs(this.turnRate)>.10;}
   move(p,throttle,turn,dt,depth,load,braking=false,precision=false){
@@ -75,7 +86,7 @@ class Manutention {
     this.lateral=Math.abs(this.speed*Math.cos(this.steer)*this.turnRate)+axle*this.turnRate**2;
     const cg=(load.mass*load.height+v.mass*v.cg)/mass;
     this.tip=load.mass>25?this.lateral/Math.min(gravity*v.halfTrack/Math.max(.2,cg),.35*gravity):0;
-    Object.assign(p,this.handle(),{yaw:c.yaw});
+    Object.assign(p,this.handle());
   }
   start(to,reel) {
     if(this.transfer||!(this.driving||this.autopilot)||this.rolling||reel.moving)return false;
@@ -146,17 +157,29 @@ class Manutention {
 
     // ---- Engins à conducteur accompagnant (0, 1, 2) : timon ----
     const walker=[0,1,2];
-    only(walker,add(cart,C(.025,.025,.86,12),steel,0,.72,.83,.36,0,0));
-    only(walker,add(cart,B(.2,.09,.11),paint,0,1.1,1.0));
-    only(walker,add(cart,C(.022,.022,.5,12),rubber,0,1.13,1.04,0,0,Math.PI/2));
-    for(const x of [-.25,.25])only(walker,add(cart,C(.026,.026,.06,12),dark,x,1.13,1.04,0,0,Math.PI/2));
+    const tiller=this.tiller=only(walker,new THREE.Group());
+    tiller.position.set(0,.32,.66);cart.add(tiller);
+    add(tiller,C(.025,.025,.86,12),steel,0,.40,.17,.36);
+    add(tiller,B(.2,.09,.11),paint,0,.78,.34);
+    const bar=add(tiller,C(.022,.022,.50,16),rubber,0,.81,.38,0,0,Math.PI/2);
+    // Chaque repère est enfant de la pièce tenue. Son axe X suit le tube.
+    const grip=(parent,side,x,y,z)=>{
+      const node=new THREE.Object3D();node.name=side===1?'gripL':'gripR';
+      node.position.set(x,y,z);parent.add(node);return node;
+    };
+    this.barGrips=[1,-1].map(side=>{
+      const sleeve=add(bar,C(.025,.025,.13,16),dark,0,-side*.183,0);
+      const node=grip(sleeve,side,0,0,0);
+      node.rotation.set(.72,0,-Math.PI/2,'ZYX');
+      return node;
+    });
     only([0],add(cart,C(.045,.045,.22,16),chrome,0,.44,.6));
     only([0],add(cart,C(.06,.06,.04,16),steel,0,.56,.6));
     // Électrique et gerbeur : bloc batterie, écran, arrêt d'urgence.
     only([1,2],add(cart,B(.6,.28,.28),paint,0,.46,.6));
     only([1,2],add(cart,B(.62,.03,.3),dark,0,.61,.6));
-    only([1,2],add(cart,B(.12,.05,.012),mat(0x58ff8c,{e:0x2bd66a,ei:1.2}),.0,1.13,.944));
-    only([1,2],add(cart,C(.028,.028,.03,14),mat(0xe0332a,{e:0x700000}),.07,1.16,.95,Math.PI/2,0,0));
+    only([1,2],add(tiller,B(.12,.05,.012),mat(0x58ff8c,{e:0x2bd66a,ei:1.2}),0,.81,.284));
+    only([1,2],add(tiller,C(.028,.028,.03,14),mat(0xe0332a,{e:0x700000}),.07,.84,.29,Math.PI/2,0,0));
     // Gerbeur : plateforme conducteur rabattable + bras de protection.
     only([2],add(cart,B(.56,.04,.42),dark,0,.12,1.2));
     for(const x of [-.31,.31]){only([2],add(cart,B(.04,.04,.42),paint,x,.62,1.2));only([2],add(cart,B(.04,.5,.04),paint,x,.38,1.0));}
@@ -188,7 +211,21 @@ class Manutention {
     only(rider,add(cart,B(.44,.09,.4),mat(0x23292b,{r:.85}),0,.62,1.2));          // siège
     only(rider,add(cart,B(.44,.42,.08),mat(0x23292b,{r:.85}),0,.86,1.39,-.12,0,0));
     only(rider,add(cart,C(.03,.03,.5,10),steel,0,.78,.84,-.5,0,0));                // colonne de direction
-    only(rider,add(cart,new THREE.TorusGeometry(.15,.02,10,28),dark,0,1.02,.76,-.95,0,0)); // volant
+    const columnTop=only(rider,new THREE.Group());columnTop.position.set(0,1.02,.76);
+    columnTop.rotation.x=-.95;cart.add(columnTop);
+    const wheel=this.steeringWheel=add(columnTop,new THREE.TorusGeometry(.15,.02,12,36),dark,0,0,0);
+    add(wheel,C(.039,.039,.037,16),steel,0,0,0,Math.PI/2);
+    for(const angle of [Math.PI/6,5*Math.PI/6,-Math.PI/2]){
+      add(wheel,B(.123,.012,.014),steel,.083*Math.cos(angle),.083*Math.sin(angle),0,0,0,angle);
+    }
+    const crown=add(wheel,new THREE.TorusGeometry(.15,.0225,12,5,.15),mat(0xe9a323,{r:.7,m:.08}),0,0,0);
+    crown.rotation.z=Math.PI/2-.075;
+    this.wheelGrips=[1,-1].map(side=>{
+      const angle=side===1?Math.PI/12:Math.PI-Math.PI/12;
+      const node=grip(wheel,side,.15*Math.cos(angle),.15*Math.sin(angle),0);
+      node.rotation.set(Math.PI/2,0,angle+Math.PI/2,'ZXY');
+      return node;
+    });
     only(rider,add(cart,B(.5,.28,.2),dark,0,.48,.8));                             // tableau de bord
     only(rider,add(cart,B(.14,.06,.012),mat(0x7fd1ff,{e:0x2a90d0,ei:1.1}),0,.63,.70));
     for(const x of [-.4,.4])for(const z of [.6,1.42])only(rider,add(cart,B(.06,1.75,.06),steel,x,1.15,z));
@@ -223,6 +260,7 @@ class Manutention {
   }
   setVehicle(spec,tier){
     this.spec=spec;this.tier=tier;
+    this.grips=tier>=3?this.wheelGrips:this.barGrips;
     if(!this.paintable)return;
     for(const m of this.paintable)m.color.setHex(spec.color);
     for(const m of this.kit)m.visible=m.userData.tiers.includes(tier);
@@ -231,6 +269,7 @@ class Manutention {
   paint(radius){
     const c=this.cart,installed=this.location==='machine'&&!this.transfer;
     this.body.position.set(c.x,0,c.z);this.body.rotation.y=c.yaw;
+    this.tiller.rotation.y=this.tillerAngle;this.steeringWheel.rotation.z=this.steer*.72;
     // Le tablier du mât suit la hauteur de la charge pendant les transferts.
     if(this.carriage?.visible){const lift=this.transfer?Math.max(0,this.cargoPose(radius).y-.31-Math.max(.3,radius)):0;this.carriage.position.y+=((.3+lift)-this.carriage.position.y)*.25;}
     // Gyrophare tournant, phares et blue spot qui pulsent quand l'engin est conduit.

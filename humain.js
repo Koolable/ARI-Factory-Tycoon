@@ -115,10 +115,24 @@ const Humain=(()=>{
       const short=o.sleeves==='short';
       add(capsule(f?.04:.046,f?.032:.036,.16),short?skin:(o.office?vest:shirt),0,-.43,0,sh,'farm'+L);
       if(!short)add(new THREE.CylinderGeometry(.04,.04,.03,16),o.office?shirt:mat(0x1d2224,.7),0,-.54,0,sh,'farm'+L+'_cuff');
+      add(capsule(.032,.025,.032,16),glove,0,-.563,0,sh,'farm'+L+'_wrist');
       const hd=group('hand'+L,0,-.585,0,sh);
-      add(new THREE.BoxGeometry(f?.052:.06,.075,.03),glove,0,-.025,0,hd);
-      add(new THREE.BoxGeometry(f?.05:.056,.045,.026),glove,0,-.078,-.006,hd).rotation.x=-.3;
-      add(capsule(.012,.011,.03),glove,s*.032,-.032,-.014,hd).rotation.z=s*.6;
+      add(capsule(f?.027:.030,f?.030:.034,.038,18),glove,0,-.028,0,hd).scale.set(1.03,.86,.54);
+      const open=group('fingersOpen'+L,0,0,0,hd);
+      add(new THREE.BoxGeometry(f?.05:.056,.045,.026),glove,0,-.078,-.006,open).rotation.x=-.3;
+      add(capsule(.012,.011,.03),glove,s*.032,-.032,-.014,open).rotation.z=s*.6;
+      // Centre du cylindre tenu entre la paume et les quatre doigts repliés.
+      const palm=group('palmSocket'+L,0,-.060,-.025,hd);
+      const closed=group('fingersClosed'+L,0,0,0,palm);closed.visible=false;
+      const stroke=(points,radius)=>{
+        const curve=new THREE.CatmullRomCurve3(points.map(([x,y,z])=>new THREE.Vector3(x,y,z)));
+        add(new THREE.TubeGeometry(curve,8,radius,6,false),glove,0,0,0,closed);
+      };
+      for(let i=0;i<4;i++){
+        const x=(i-1.5)*(f?.013:.015),r=i===0||i===3?.025:.027;
+        stroke([[x,.016,.022],[x,0,r],[x,-r*.76,r*.71],[x,-r,-.002],[x,-r*.57,-r*.82],[x,-.004,-r]],.0078);
+      }
+      stroke([[-s*.022,.038,.019],[-s*.031,.028,.006],[-s*.034,.022,-.011],[-s*.025,.011,-.025]],.0095);
     }
     if(f)root.scale.setScalar(.95);
     return root;
