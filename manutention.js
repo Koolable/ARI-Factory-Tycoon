@@ -34,12 +34,6 @@ class Manutention {
     Object.assign(p,h,{yaw:this.cart.yaw});this.driving=true;
   }
   get rolling(){return Math.abs(this.speed)>.035||Math.abs(this.turnRate)>.10;}
-  // Les points suivent les fourches, le châssis et le contrepoids dans le repère de l'engin.
-  footprint(loadMass){
-    const loaded=loadMass>25,wide=this.tier>=2;
-    return [[-.45,loaded?.58:.36],[.04,loaded?.63:.38],[.55,wide?.51:.38],
-      this.tier>=3?[1.34,.53]:[1.13,.25]];
-  }
   move(p,throttle,turn,dt,depth,load,braking=false,precision=false){
     if(!(dt>0))return;
     const c=this.cart,v=this.spec,mass=v.mass+load.mass;
@@ -63,13 +57,7 @@ class Manutention {
     const forward=travel*Math.cos(this.steer),yaw=c.yaw+dYaw;
     const dx=-Math.sin(mid)*forward+axle*(Math.sin(yaw)-Math.sin(c.yaw));
     const dz=-Math.cos(mid)*forward+axle*(Math.cos(yaw)-Math.cos(c.yaw));
-    const footprint=this.footprint(load.mass);
-    const overlap=t=>{
-      const a=c.yaw+t*dYaw,sn=Math.sin(a),cs=Math.cos(a);
-      let total=0;
-      for(const [offset,r] of footprint)total+=depth(c.x+dx*t+offset*sn,c.z+dz*t+offset*cs,r);
-      return total;
-    };
+    const overlap=t=>depth(c.x+dx*t,c.z+dz*t,c.yaw+dYaw*t);
     let fraction=1;
     if(travel!==0&&overlap(1)>0){
       const start=overlap(0);

@@ -77,6 +77,7 @@ const Tycoon = (()=>{
   const finite=v=>Number.isFinite(v)&&v>=0;
   class Economy {
     constructor(){
+      this.tour=Tournees.fresh();
       this.workshop={slots:[null,null,null], cargo:null, plan:[0,0,0], layout:[0,0,0], loyal:{}, market:null};
       this.cash=100;this.earned=0;this.shipped=0;this.motor=0;this.grade=0;this.ownedMotor=[0];this.ownedGrade=[0];this.peak=0;this.order=null;
       this.vehicle=0;this.ownedVehicle=[0];this.quality=1;this.levels=Object.fromEntries(upgrades.map(u=>[u.id,0]));this.contractsDone=0;this.checksDone=0;this.meters=0;this.bestSale=0;this.bestGrade=-1;this.done=[];this.playTime=0;
@@ -244,6 +245,7 @@ const Tycoon = (()=>{
     checkAchievements(){const fresh=achievements.filter(a=>!this.done.includes(a.id)&&a.test(this));for(const a of fresh){this.done.push(a.id);this.credit(a.reward);}return fresh;}
     restore(data){
       if(!data)return;
+      this.tour=Tournees.restore(data.tour);
       for(const k of ['cash','earned','shipped','peak','contractsDone','checksDone','meters','bestSale','playTime'])if(finite(data[k]))this[k]=data[k];
       if(Number.isFinite(data.quality))this.quality=Math.max(.4,Math.min(1,data.quality));
       if(Number.isInteger(data.bestGrade)&&data.bestGrade>=-1&&data.bestGrade<grades.length)this.bestGrade=data.bestGrade;

@@ -2,7 +2,8 @@
 // Repère local : origine = arrière du plateau, l'avant du camion vers +z (porte du mur du fond).
 class Camion {
   constructor(scene,origin={x:3.8,z:5.45}){
-    this.origin=origin;
+    this.origin=origin;this.wheels=[];this.cargoCount=null;this.elapsed=0;
+    this.indicators=null;
     const g=this.group=new THREE.Group();g.position.set(origin.x,0,origin.z);scene.add(g);
     const mat=(color,o={})=>new THREE.MeshStandardMaterial({color,roughness:o.r??.55,metalness:o.m??.25,...(o.e?{emissive:o.e,emissiveIntensity:o.ei??1}:{})});
     const add=(parent,geo,m,x,y,z,rx=0,ry=0,rz=0)=>{const mesh=new THREE.Mesh(geo,m);mesh.position.set(x,y,z);mesh.rotation.set(rx,ry,rz);mesh.castShadow=mesh.receiveShadow=true;parent.add(mesh);return mesh;};
@@ -15,9 +16,15 @@ class Camion {
     for(let z=.35;z<4.6;z+=1.1)for(const x of [-1.2,1.2])add(g,B(.07,.85,.07),orange,x,1.65,z);
     add(g,B(2.45,1.5,.12),steel,0,1.98,4.66);                        // ridelle avant
     add(g,B(2.4,.12,.12),dark,0,.55,-.05);                            // pare-cycliste arrière
-    for(const x of [-.95,.95]){add(g,B(.28,.12,.04),mat(0xff3020,{e:0xd01000,ei:.9}),x,.75,-.07);add(g,B(.12,.12,.04),mat(0xffb020,{e:0xcc7a00,ei:.6}),x*.72,.75,-.07);}
+    this.indicators=mat(0xffad31,{e:0xf4891a,ei:.4});
+    for(const x of [-.95,.95]){add(g,B(.28,.12,.04),mat(0xff3020,{e:0xd01000,ei:.9}),x,.75,-.07);add(g,B(.12,.12,.04),this.indicators,x*.72,.75,-.07);}
     // Roues : tandem arrière + essieu avant, avec ailes.
-    const wheel=(x,z)=>{const w=add(g,C(.5,.36),dark,x,.5,z,0,0,Math.PI/2);add(w,C(.26,.37,16),chrome,0,0,0);};
+    const wheel=(x,z)=>{
+      const pivot=new THREE.Group();pivot.position.set(x,.5,z);g.add(pivot);this.wheels.push(pivot);
+      add(pivot,C(.5,.36),dark,0,0,0,0,0,Math.PI/2);
+      add(pivot,C(.26,.37,16),chrome,0,0,0,0,0,Math.PI/2);
+      for(let i=0;i<6;i++){const a=i*Math.PI/3;add(pivot,C(.033,.035,6),steel,Math.sign(x)*.192,.18*Math.cos(a),.18*Math.sin(a),0,0,Math.PI/2);}
+    };
     for(const z of [.9,2.0])for(const x of [-1.0,1.0])wheel(x,z);
     for(const x of [-1.0,1.0]){wheel(x,5.35);add(g,B(.42,.06,2.3),dark,x,1.05,1.45);}
     // Cabine.
@@ -46,7 +53,7 @@ class Camion {
       for(const x of [-.42,.42])add(s,C(.74,.04,32),capMat,x,.74,0,0,0,Math.PI/2);
       add(s,C(.2,.9,16),chrome,0,.74,0,0,0,Math.PI/2);
       add(s,new THREE.TorusGeometry(.72,.02,6,32,Math.PI),orange,0,.74,0,0,Math.PI/2,0); // sangle
-      this.slots.push(s);
+      s.userData.slotZ=z;this.slots.push(s);
     }
     // Quai : niveleur, butoirs, feu de quai, porte sectionnelle ouverte dans le mur du fond.
     const dock=this.dock=new THREE.Group();scene.add(dock);
@@ -62,16 +69,33 @@ class Camion {
     this.offset=0;
   }
   // truck = état du camion dans l'économie ; colors = couleurs des gammes.
-  update(dt,truck,colors,trip){
-    const t=performance.now()/1000;
-    // Départ (3 premières s) et retour en marche arrière (4 dernières s), caché entre les deux.
-    let target=0;
-    if(truck.state==='away'){const elapsed=trip-truck.timer;target=elapsed<3?Math.pow(elapsed/3,2)*10:truck.timer<4?Math.pow(truck.timer/4,2)*10:12;}
-    this.offset=target;this.group.position.z=this.origin.z+this.offset;this.group.visible=this.offset<11.5;
-    // Au retour, le camion revient vide.
-    const cargo=truck.state==='away'&&trip-truck.timer>=3?[]:truck.cargo;
-    this.slots.forEach((s,i)=>{s.visible=i<cargo.length;if(s.visible){const c=colors[cargo[i]];s.userData.cap.color.setHex(c===0xffffff?0xa6afb2:c);}});
-    const atDock=truck.state==='dock';
-    this.greenLight.emissiveIntensity=atDock?1.6:.05;this.redLight.emissiveIntensity=atDock?.05:(Math.sin(t*8)>0?1.6:.2);
+  update(dt,truck,colors,trip,cart){
+    this.elapsed+=dt;
+    const clamp=n=>Math.max(0,Math.min(1,n)),smooth=n=>n*n*(3-2*n);
+    const away=truck.state==='away',age=away?Math.max(0,trip-truck.timer):0;
+    const depart=Math.min(3,trip*.39),back=Math.min(4,trip*.44);
+    const offset=away?13*Math.min(smooth(clamp((age-.65)/depart)),smooth(clamp(truck.timer/back))):0;
+    this.offset=offset;this.group.position.z=this.origin.z+offset;this.group.visible=offset<12.5;
+    for(const w of this.wheels)w.rotation.x=offset/.50;
+    this.indicators.emissiveIntensity=away&&offset<11?(Math.sin(this.elapsed*9)>0?2.1:.12):.28;
+    const cargo=away&&age>=depart+.65?[]:truck.cargo;
+    this.slots.forEach((s,i)=>{
+      const slot=s.userData;s.visible=i<cargo.length;
+      if(!s.visible){slot.lift=null;return;}
+      if(cart&&this.cargoCount!==null&&i>=this.cargoCount){
+        slot.lift={t:0,x:cart.x-this.group.position.x,z:cart.z-this.group.position.z,yaw:Math.atan2(Math.sin(cart.yaw),Math.cos(cart.yaw))};
+      }
+      const c=colors[cargo[i]];slot.cap.color.setHex(c===0xffffff?0xa6afb2:c);
+      if(slot.lift){
+        const lift=slot.lift;lift.t+=dt;
+        const u=clamp(lift.t/.88),v=smooth(u);
+        s.position.set(lift.x*(1-v),.16+1.07*v+.35*Math.sin(Math.PI*u),lift.z+(slot.slotZ-lift.z)*v);
+        s.rotation.set(0,lift.yaw*(1-v),.035*Math.sin(Math.PI*2*u));
+        if(u===1)slot.lift=null;
+      }else{s.position.set(0,1.23,slot.slotZ);s.rotation.set(0,0,0);}
+    });
+    this.cargoCount=cargo.length;
+    this.greenLight.emissiveIntensity=away?.05:1.6;
+    this.redLight.emissiveIntensity=away?(Math.sin(this.elapsed*8)>0?1.6:.2):.05;
   }
 }

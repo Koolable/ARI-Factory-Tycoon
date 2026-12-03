@@ -1,3 +1,12 @@
+ARI FACTORY TYCOON — ATELIER EXPRESS
+
+Extrais le ZIP puis ouvre jeu-operateur.html pour jouer en solo. Pour jouer à plusieurs, lance node serveur.js et ouvre l’adresse affichée avec tes amis.
+
+• Au début, tu es à portée du pupitre. Appuie sur E, choisis Enrouler et quitte le pupitre avec E. Le premier cycle automatique dure environ 1 min 20 s.
+• Clique sur le bouton vert de l’objectif pour lancer une tournée ou appuie sur J pour choisir. Sur place, utilise E ou le bouton à l’écran. Avec le scanner, appuie dans le vert. Pour le réglage, maintiens la commande et relâche-la dans le vert.
+• Chaque tournée réussie rapporte une prime et donne 16 secondes d’enroulement à cadence renforcée. Réussis les trois spécialités pour toucher 60 € supplémentaires. Tes meilleurs temps sont enregistrés.
+• En coop, la tournée, la prime et les records appartiennent à l’usine. Deux collègues peuvent se partager les contrôles. Le porteur de l’échantillon doit le remettre en personne à la magasinière.
+
 ARI FACTORY TYCOON — V2 : ACHAT, RÉCEPTION, VENTE
 
 Extraire tous les fichiers ensemble. Ouvrir index.html, puis Factory Tycoon · Jouer.

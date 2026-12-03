@@ -77,9 +77,10 @@ const Humain=(()=>{
     add(SPH(f?.074:.082,22,16),skin,0,1.615,-.012,head).scale.set(f?.9:.96,.85,1);
     for(const s of [-1,1]){
       add(SPH(.025,12,10),skin,s*.094,1.665,.005,head).scale.set(.5,1,.8);                         // oreilles
-      add(SPH(.015,14,12),mat(0xf2f2ee,.3),s*.035,1.683,-.084,head);                                // yeux
-      add(SPH(.0092,12,10),mat(o.eyes??0x3b2a1e,.2),s*.035,1.683,-.094,head);
-      add(SPH(.0042,8,6),mat(0x050505,.1),s*.035,1.683,-.1025,head);
+      const eye=group(s>0?'eyeL':'eyeR',s*.035,1.683,-.084,head);
+      add(SPH(.015,14,12),mat(0xf2f2ee,.3),0,0,0,eye);                                // yeux
+      add(SPH(.0092,12,10),mat(o.eyes??0x3b2a1e,.2),0,0,-.01,eye);
+      add(SPH(.0042,8,6),mat(0x050505,.1),0,0,-.0185,eye);
       const br=add(new THREE.BoxGeometry(.042,f?.007:.01,.012),hair,s*.037,1.71,-.095,head);br.rotation.z=s*(f?.18:.08);
       if(f)add(new THREE.BoxGeometry(.034,.004,.008),mat(0x141010,.5),s*.037,1.693,-.097,head);   // cils
     }
@@ -91,7 +92,7 @@ const Humain=(()=>{
     if(style!=='shaved'){
       add(SPH(.107,26,16,0,Math.PI*2,0,Math.PI*.44),hair,0,1.675,.006,head).scale.set(.96,1.06,1.03);
       add(SPH(.105,24,14,0,Math.PI,Math.PI*.3,Math.PI*(f?.48:.38)),hair,0,1.665,.008,head).scale.set(.96,1.08,1.04);
-      if(style==='pony'){add(capsule(.036,.02,.2),hair,0,1.565,.125,head).rotation.x=.45;add(new THREE.TorusGeometry(.03,.008,8,16),mat(0xd04a3a,.5),0,1.645,.105,head).rotation.x=1.2;}
+      if(style==='pony'){add(capsule(.036,.02,.2),hair,0,1.565,.125,head,'ponytail').rotation.x=.45;add(new THREE.TorusGeometry(.03,.008,8,16),mat(0xd04a3a,.5),0,1.645,.105,head).rotation.x=1.2;}
       if(style==='bun')add(SPH(.052),hair,0,1.69,.1,head);
       if(f&&style!=='bun')for(const s of [-1,1])add(capsule(.02,.014,.08),hair,s*.088,1.62,-.015,head);  // mèches
     }
