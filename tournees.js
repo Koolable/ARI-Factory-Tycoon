@@ -8,9 +8,38 @@ const Tournees=(()=>{
     {name:'Chasse aux balises',coop:true,limit:null,pay:120,detail:'Répartissez-vous les trois balises bleues. Allumez-les dans l’ordre que vous voulez. Bonus de 30 € en 35 s ou moins.'},
     {name:'Alerte atelier',limit:50,pay:200,special:true,detail:'Relance trois postes dans l’ordre en moins de 50 s. En équipe, un autre joueur doit prendre le poste suivant. Prime si vous finissez en 25 s.'}
   ];
+  // Indices ajoutés à la fin : les record/sauvegardes des six tournées précédentes restent valides.
+  const side=[
+    ['Bobine douteuse','qualite',145,'Contrôle le bord et l’étiquette, puis décide : valider ou mettre en quarantaine.',[['bench','inspect'],['rack','inspect'],['desk','decision']]],
+    ['Inventaire du matin','qualite',95,'Vérifie le stock entrant, les casiers et les étiquettes du quai.',[['inbound','inspect'],['rack','scan'],['quay','scan']]],
+    ['Échantillon au labo','logistique',90,'Prends un petit rouleau à la réception et apporte-le à l’établi.',[['inbound','take'],['bench','give']]],
+    ['Priorité expédition','logistique',100,'Sors un petit rouleau du stock et amène-le au quai.',[['rack','take'],['quay','give']]],
+    ['Bon de livraison égaré','logistique',110,'Compare les références au quai, scanne au stock, puis valide la réception.',[['quay','inspect'],['rack','scan'],['inbound','restart']]],
+    ['Maintenance préventive','maintenance',145,'Contrôle la machine, ajuste le guide-bande puis fais un essai au pupitre.',[['bench','inspect'],['guide','adjust'],['desk','restart']]],
+    ['Capteur capricieux','maintenance',125,'Retrouve le bon lot, règle le guide puis vérifie la lecture au pupitre.',[['inbound','scan'],['guide','adjust'],['desk','scan']]],
+    ['Tour de sécurité','maintenance',105,'Contrôle trois zones : réception, guide-bande et quai.',[['inbound','inspect'],['guide','inspect'],['quay','inspect']]],
+    ['Double contrôle','qualite',175,'À deux : l’un inspecte le bord, l’autre scanne l’étiquette, puis vous validez au pupitre.',[['bench','inspect'],['rack','scan'],['desk','restart']],true],
+    ['Passage de consignes','maintenance',185,'En équipe, alternez à chaque poste : réception, guide, pupitre et quai.',[['inbound','restart'],['guide','adjust'],['desk','scan'],['quay','restart']],true],
+    ['Relais de quai','logistique',175,'Un ami prend le rouleau au stock, le passe à un autre, qui livre au quai.',[['rack','take'],['friend','pass'],['quay','give']],true],
+    ['Dernier lot du client','qualite',150,'Vérifie le dossier au pupitre, scanne le lot au stock, puis valide le contrôle au quai.',[['desk','inspect'],['rack','scan'],['quay','restart']]]
+  ].map(([name,group,pay,detail,route,coop=false])=>({name,group,pay,detail,coop,limit:null,route}));
+  cards.push(...side);
+  function checks(r){
+    const edge=(r.variant===1||r.variant===3),label=(r.variant===2||r.variant===3);
+    return {edge,label,verdict:edge||label?'reject':'approve'};
+  }
+  function clue(r){
+    if(r.kind!==6)return 'Vérifie le poste en appuyant sur le bouton.';
+    const {edge,label}=checks(r);
+    const bord=edge?'bord effiloché':'bord propre',lot=label?'lot différent du bon':'lot conforme';
+    return r.leg===0?'Contrôle visuel : '+bord+'.':r.leg===1?'Étiquette : '+lot+'.':'Bilan : '+bord+' · '+lot+'.';
+  }
+  const delivery=kind=>kind===0||kind===3||cards[kind]?.route?.[0]?.[1]==='take';
+  const alternates=kind=>kind===5||kind===14||kind===15;
   function fresh(){return {serial:0,next:0,run:null,best:cards.map(()=>0),wins:0,relays:0,stamps:0,boost:0};}
   function steps(kind,variant){
     const step=(place,action)=>({place,action});
+    if(cards[kind]?.route)return cards[kind].route.map(([place,action])=>step(place,action));
     if(kind===4){
       const sites=[['bench','desk','quay'],['quay','rack','inbound'],['bench','inbound','quay'],['rack','desk','inbound']];
       return sites[variant%sites.length].map(place=>step(place,'mark'));
@@ -37,12 +66,12 @@ const Tournees=(()=>{
     if(Number.isFinite(data.boost))f.boost=Math.max(0,Math.min(16,data.boost));
     f.best=f.best.map((_,i)=>Number.isFinite(data.best?.[i])?Math.max(0,Math.min(cards[i].limit??Number.MAX_SAFE_INTEGER,data.best[i])):0);
     const r=data.run;
-    if(r&&validKind(r.kind)&&Number.isInteger(r.leg)&&r.leg>=0&&r.leg<(r.kind>=3?3:2)&&Number.isFinite(r.start)&&r.start>=0){
-      const owner=typeof r.owner==='string'?r.owner.slice(0,40):'';
-      const delivery=r.kind===0||r.kind===3;
-      f.run={kind:r.kind,variant:r.kind>=4&&Number.isInteger(r.variant)?Math.max(0,Math.min(3,r.variant)):r.variant?1:0,start:r.start,leg:delivery&&!owner?0:r.leg,
-        owner:delivery&&r.leg>0?owner:'',perfect:r.perfect===1?1:0};
-      if(r.kind===5){f.run.pair=r.pair===true;f.run.lastActor=typeof r.lastActor==='string'?r.lastActor.slice(0,40):'';}
+    if(r&&validKind(r.kind)&&Number.isInteger(r.leg)&&r.leg>=0&&r.leg<steps(r.kind,0).length&&Number.isFinite(r.start)&&r.start>=0){
+      const owner=typeof r.owner==='string'?r.owner.slice(0,40):'',carry=delivery(r.kind);
+      f.run={kind:r.kind,variant:r.kind>=4&&Number.isInteger(r.variant)?Math.max(0,Math.min(3,r.variant)):r.variant?1:0,start:r.start,leg:carry&&!owner?0:r.leg,
+        owner:carry&&r.leg>0?owner:'',perfect:Number.isInteger(r.perfect)?Math.max(0,Math.min(4,r.perfect)):0};
+      if(alternates(r.kind)){f.run.pair=r.pair===true;f.run.lastActor=typeof r.lastActor==='string'?r.lastActor.slice(0,40):'';}
+      if(r.kind===6)f.run.wrong=r.wrong===true;
       if(r.kind===4){
         f.run.mask=Number.isInteger(r.mask)&&r.mask>=0&&r.mask<7?r.mask:0;
         f.run.leg=3-remainingMarks(f.run).length;
@@ -54,7 +83,7 @@ const Tournees=(()=>{
     if(f.run||!validKind(kind)||token!==f.serial)return false;
     f.run={kind,variant:kind===0?1:kind>=4?f.serial%4:f.serial%2,start:now,leg:0,owner:'',perfect:0};
     if(kind===4)f.run.mask=0;
-    if(kind===5){f.run.pair=!!pair;f.run.lastActor='';}
+    if(alternates(kind)){f.run.pair=!!pair;f.run.lastActor='';}
     f.serial++;if(kind<3)f.next=(kind+1)%3;return true;
   }
   function current(f){const r=f.run;return r?(r.kind===4?remainingMarks(r)[0]:steps(r.kind,r.variant)[r.leg]):null;}
@@ -79,12 +108,13 @@ const Tournees=(()=>{
       r.mask|=1<<i;r.leg++;
       if(r.mask!==7)return {next:true,marked:true,count:r.leg};
     }
-    if(action==='restart'){
-      if(!who||(r.pair&&r.lastActor===who))return null;
-      r.lastActor=who;
-      if(r.leg<2){r.leg++;return {next:true,restarted:true};}
+    if(r.pair&&(!who||r.lastActor===who))return null;
+    if(action==='decision'){
+      if(!['approve','reject'].includes(value))return null;
+      if(value!==checks(r).verdict){r.wrong=true;return {miss:true,diagnostic:true};}
     }
     if(action==='give'&&r.owner!==who)return null;
+    if(action==='take'&&!who)return null;
     if(action==='pass'){
       if(!who||who===r.owner)return null;
       r.leg++;r.owner=who;return {next:true,passed:true};
@@ -95,17 +125,22 @@ const Tournees=(()=>{
       if(error>width/2)return {miss:true};
       if(error<=width*.2)r.perfect++;
     }
-    if(action!=='mark'&&leg===0){r.leg=1;if(action==='take')r.owner=who;return {next:true};}
+    if(action!=='mark'&&r.leg<steps(r.kind,r.variant).length-1){
+      r.leg++;
+      if(action==='take')r.owner=who;
+      if(r.pair)r.lastActor=who;
+      return {next:true,restarted:action==='restart'};
+    }
     const seconds=Math.max(.1,Math.round((now-r.start)*10)/10);
     const stamped=r.kind>=3?f.stamps:f.stamps|(1<<r.kind),variety=stamped===7?60:0;
     f.stamps=variety?0:stamped;
     const card=cards[r.kind],speedBonus=r.kind===3?(seconds<=35?40:0):r.kind===4?(seconds<=35?30:0):r.kind===5?(seconds<=25?50:0):card.limit&&seconds<card.limit*.5?20:0;
-    const reward=card.pay+variety+10*r.perfect+speedBonus;
+    const reward=(r.wrong?Math.floor(card.pay*.65):card.pay)+variety+10*r.perfect+speedBonus;
     const record=!f.best[r.kind]||seconds<f.best[r.kind];if(record)f.best[r.kind]=seconds;
     f.wins++;if(r.kind===3)f.relays++;f.boost=16;f.run=null;
     return {reward,variety,seconds,record,kind:r.kind,speedBonus};
   }
   // Avance la production plus vite au premier moteur, puis réduit l'aide à mesure des achats.
   function clock(maxRpm,boost){return (1+4*Math.sqrt(10/maxRpm))*(boost>0?1.5:1);}
-  return {cards,fresh,restore,start,current,steps,remainingMarks,remaining,expire,leave,band,needle,finishStep,clock};
+  return {cards,fresh,restore,start,current,steps,remainingMarks,remaining,expire,leave,band,needle,finishStep,clock,delivery,clue};
 })();

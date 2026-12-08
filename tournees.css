@@ -43,3 +43,9 @@
 #teamChoices button:disabled{opacity:.52}
 #teamChoices button:enabled:hover{border-color:#e3f6ea}
 #pingBtn{font-weight:700;color:#c7ecff}
+#tourFilters{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
+#tourFilters button,#tourDecisions button{min-height:38px;border:1px solid #6b9f91;border-radius:6px;padding:5px 9px;background:#1a3b37;color:#eefff6;font:700 12px/1.2 system-ui}
+#tourFilters button[aria-pressed=true],#tourDecisions [data-verdict=approve]{background:#98e6bc;color:#142e26}
+#tourDecisions[hidden],#tourAct[hidden]{display:none}
+#tourDecisions{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:8px}
+#tourDecisions [data-verdict=reject]{background:#684033;border-color:#da9d74;color:#fff4ea}

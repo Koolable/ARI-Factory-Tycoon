@@ -3100,8 +3100,8 @@ const tourSites={
   bench:{x:-4.92,z:-2.18,label:'Établi',height:.969},guide:{x:-.65,z:-2.18,label:'Guide-bande',height:.77},
   desk:{...station,label:'Pupitre',height:1.12},inbound:{...reception,label:'Réception',height:.72}
 };
-const tourVerbs={restart:'Relancer le poste',mark:'Allumer la balise',take:'Prendre le petit rouleau',give:'Donner le rouleau',pass:'Passer le rouleau',scan:'Scanner l’étiquette',adjust:'Ajuster le couple'};
-const isDelivery=r=>!!r&&(r.kind===0||r.kind===3);
+const tourVerbs={inspect:'Inspecter le poste',decision:'Classer la bobine',restart:'Relancer le poste',mark:'Allumer la balise',take:'Prendre le petit rouleau',give:'Donner le rouleau',pass:'Passer le rouleau',scan:'Scanner l’étiquette',adjust:'Ajuster le couple'};
+const isDelivery=r=>!!r&&Tournees.delivery(r.kind);
 const tourPeople=id=>id===localActorId()?{...player,drv:handling.driving,ko:ko.t>0,cr:!!ko.carriedBy}:MP.players.get(id)?.target;
 const teammateName=id=>MP.players.get(id)?.name||'ton ami';
 function relayPartner(){
@@ -3184,14 +3184,15 @@ function tourGoal(){
   const who=other?(MP.players.get(r.owner)?.name||'Ton collègue'):'';
   const instruction=other?who+' apporte le rouleau':tourVerbs[step.action];
   let text=instruction+' · '+(target?.label||'Rendez-vous');
-  if(r.kind===5)return {tour:true,step:r.leg+1,text:r.pair&&r.lastActor===localActorId()?'À ton coéquipier de relancer '+target.label+' !':'Urgence : relance le poste « '+target.label+' ». ',target};
+  if(r.pair&&r.lastActor===localActorId())return {tour:true,step:r.leg+1,text:'Au tour d’un coéquipier · '+target.label,target};
+  if(r.kind===5)return {tour:true,step:r.leg+1,text:'Urgence : relance le poste « '+target.label+' ».',target};
   if(r.kind===4)return {tour:true,step:r.leg+1,text:handling.driving?'Descends à pied pour allumer une balise.':target.label+' · approche-toi d’une balise bleue.',target};
   if(isDelivery(r)){
-    const destination=step.place==='quay'?'au quai d’expédition':'à la réception';
+    const destination='→ '+(target?.label||'Point de remise');
     if(handling.driving)text='Descends de l’engin pour continuer à pied.';
-    else if(step.action==='take')text='Suis les flèches jusqu’au petit rouleau sur l’établi.';
+    else if(step.action==='take')text='Prends le petit rouleau · '+target.label+'.';
     else if(step.action==='pass')text=target?'Rejoins '+target.label+' pour passer le rouleau.':'Attends un ami à pied pour passer le rouleau.';
-    else text=other?who+' apporte le rouleau '+destination+'.':'Apporte le rouleau à la magasinière '+destination+'.';
+    else text=other?who+' apporte le rouleau '+destination+'.':'Apporte le rouleau '+destination+'.';
   }
   return {tour:true,step:r.leg+1,text,target};
 }
@@ -3199,7 +3200,7 @@ function tourFocus(){
   if(!ready||panel||help||menuOpen||shopOpen||dayOpen||phoneOpen||paused||!$('questModal').hidden||
     $('workBoard').open||!$('chatInput').hidden||handling.driving||ko.t>0||ko.carriedBy||player.y>.12)return null;
   const f=economy.tour,step=localTourStep();
-  if(!step||(f.run?.kind===5&&f.run.pair&&f.run.lastActor===localActorId())||evt.cur?.id==='fire'||course.running||step.action==='give'&&sampleOwner()!==localActorId())return null;
+  if(!step||(f.run?.pair&&f.run.lastActor===localActorId())||evt.cur?.id==='fire'||course.running||step.action==='give'&&sampleOwner()!==localActorId())return null;
   const target=tourSite(step.place);
   return target&&Math.hypot(player.x-target.x,player.z-target.z)<=(isDelivery(f.run)?1.48:1.32)?{step,target,key:f.serial+'/'+f.run.leg+(f.run.kind===4?'/'+step.place:'')}:null;
 }
@@ -3231,30 +3232,41 @@ function refreshTour(){
     $('interact').hidden=true;
     const a=focus.step.action,meter=a==='scan'||a==='adjust';
     $('tourMeter').hidden=!meter;
+    $('tourAct').hidden=a==='decision';$('tourDecisions').hidden=a!=='decision';
     setTourText('tourAct',a==='adjust'?(tourUI.held?'Relâche dans le vert':'Maintenir E · Ajuster'):'E · '+tourVerbs[a]);
-    setTourText('tourHint',r.kind===4?'Reste près de la balise pour l’allumer.':isDelivery(r)?'Approche-toi, l’échange se fait automatiquement.':tourUI.missUntil>now?'Hors zone · réessaie.':a==='scan'?'Appuie quand le trait entre dans le vert.':a==='adjust'?'Maintiens puis relâche dans la zone verte.':focus.target.label);
+    setTourText('tourHint',a==='inspect'||a==='decision'?Tournees.clue(r):r.kind===4?'Reste près de la balise pour l’allumer.':isDelivery(r)?'Approche-toi, l’échange se fait automatiquement.':tourUI.missUntil>now?'Hors zone · réessaie.':a==='scan'?'Appuie quand le trait entre dans le vert.':a==='adjust'?'Maintiens puis relâche dans la zone verte.':focus.target.label);
     if(meter){const band=Tournees.band(f);sty('tourBand','left',(100*(band.center-band.width/2))+'%');
       sty('tourBand','width',(100*band.width)+'%');sty('tourNeedle','left',(100*meterValue(a==='adjust',now)).toFixed(1)+'%');}
   }
   if(!$('questModal').hidden){renderTourMenu();refreshDispatch();}
 }
+let questCategory='all';
+for(const b of $('tourFilters').querySelectorAll('button')){
+  b.onclick=()=>{questCategory=b.dataset.category;for(const c of $('tourFilters').querySelectorAll('button'))c.setAttribute('aria-pressed',String(c===b));renderTourMenu();};
+}
 function renderTourMenu(){
-  const f=economy.tour,r=f.run,key=JSON.stringify([f.serial,r?.leg||0,!!r,f.best,f.wins,MP.on,MP.players.size]);
+  const f=economy.tour,r=f.run,key=JSON.stringify([questCategory,f.serial,r?.leg||0,!!r,f.best,f.wins,MP.on,MP.players.size]);
   if(key===tourUI.menuKey)return;tourUI.menuKey=key;
-  const box=$('tourList');box.replaceChildren();ui('h3',box,'Tournées express');
-  ui('p',box,'Choisis une mission à faire pendant la production. Une réussite accélère l’enroulement de 50 % pendant 16 s.');
+  const box=$('tourList');box.replaceChildren();
+  const ids=[6,5,0,1,2,3,4,...Tournees.cards.map((_,i)=>i).slice(7)].filter(i=>{
+    const c=Tournees.cards[i];
+    const group=c.group||({0:'logistique',1:'qualite',2:'maintenance',3:'logistique',4:'maintenance',5:'maintenance'})[i];
+    return questCategory==='all'||questCategory==='team'&&c.coop||questCategory===group;
+  });
+  ui('h3',box,'Quêtes secondaires · '+ids.length);
+  ui('p',box,r?'En cours : '+Tournees.cards[r.kind].name+'. Termine-la ou arrête-la avant d’en choisir une autre.':'Choisis une quête pendant la production. Une réussite accélère l’enroulement de 50 % pendant 16 s.');
+  if(r){const b=ui('button',box,'Arrêter la quête en cours');b.type='button';b.className='tour-stop';
+    b.onclick=()=>{sendTour(['stop',f.serial]);toggleQuests(false);};}
   const count=[1,2,4].filter(mask=>f.stamps&mask).length;
   ui('p',box,'Prime de polyvalence · '+count+'/3 spécialités · +60 € pour les trois.'+(f.relays?'  Relais réussis : '+f.relays+'.':''));
-  [5,0,1,2,3,4].forEach(i=>{
+  ids.forEach(i=>{
     const card=Tournees.cards[i];
-    const b=ui('button',box);b.type='button';b.className=i===5?'tour-card rush-card':'tour-card';b.disabled=!!r||!!card.coop&&(!MP.on||!MP.players.size);
+    const b=ui('button',box);b.type='button';b.className=i===5||i===6?'tour-card rush-card':'tour-card';b.disabled=!!r||!!card.coop&&(!MP.on||!MP.players.size);
     ui('b',b,(f.stamps&(1<<i)?'✓ ':'')+card.name);
-    ui('em',b,(i===4?'2 à 8 joueurs':card.coop?'2 joueurs':!card.limit?'Sans chrono':card.limit+' s')+' · '+money(card.pay));
+    ui('em',b,(card.coop?(i===3||i===16?'Relais à 2':'Équipe'):(card.limit?card.limit+' s':'Sans chrono'))+' · '+money(card.pay));
     ui('small',b,card.detail+(f.best[i]?' Record : '+fmt1(f.best[i])+' s.':''));
     b.onclick=()=>beginTour(i);
   });
-  if(r){const b=ui('button',box,'Arrêter la tournée en cours');b.type='button';b.className='tour-stop';
-    b.onclick=()=>{sendTour(['stop',f.serial]);toggleQuests(false);};}
 }
 function sendTour(args){if(guestAct('tour',args))return;applyTour(args,localActorId());}
 function beginTour(kind){
@@ -3268,7 +3280,7 @@ function tourStep(focus,value){
   const a=focus.step.action,b=Tournees.band(f);
   const target=focus.target;
   if(Math.hypot(player.x-target.x,player.z-target.z)>.1)player.yaw=Math.atan2(player.x-target.x,player.z-target.z);
-  playGesture(a==='pass'?(sampleOwner()===localActorId()?'give':'take'):a==='mark'?'scan':a);
+  playGesture(a==='pass'?(sampleOwner()===localActorId()?'give':'take'):a==='mark'||a==='inspect'||a==='decision'?'scan':a);
   if((a==='scan'||a==='adjust')&&Math.abs(value-b.center)>b.width/2){
     Sfx.play('error');setTourText('tourHint','Hors zone · réessaie.');tourUI.missUntil=tourTime()+.85;return;
   }
@@ -3277,6 +3289,7 @@ function tourStep(focus,value){
 }
 function pressTour(){
   const now=tourTime(),focus=tourInput(now);if(!focus)return false;
+  if(focus.step.action==='decision'){ $('tourDecisions').querySelector('button').focus();return true;}
   if(now-tourUI.lastTap<.24)return true;tourUI.lastTap=now;
   if(focus.step.action==='adjust'){tourUI.held={key:focus.key,at:now};playGesture('adjust');}
   else tourStep(focus,focus.step.action==='scan'?meterValue(false,now):0);
@@ -3314,10 +3327,15 @@ function applyTour(a,who){
       if(r.kind===4&&!Tournees.remainingMarks(r).some(s=>s.place===value))return;
       const target=tourSite(r.kind===4?value:step.place);if(!target||Math.hypot(p.x-target.x,p.z-target.z)>1.70)return;
     }
-    const result=Tournees.finishStep(f,now,serial,leg,credited,value);if(!result||result.miss)return;
+    const result=Tournees.finishStep(f,now,serial,leg,credited,value);
+    if(!result)return;
+    if(result.miss){
+      if(result.diagnostic){notify('Ce choix ne colle pas aux deux indices. Relis le bilan et réessaie : la prime est réduite.','warn');if(!MP.remoteAction)worldSend(true);persist();}
+      return;
+    }
     if(result.marked)notify(tourSite(value).label+' · balise allumée ('+result.count+'/3).');
     if(result.restarted)notify('Poste relancé · '+f.run.leg+'/3'+(f.run.pair?' · À un autre joueur !':'')+'.');
-    if(result.passed)notify('Rouleau transmis ! Direction la réception.','goal');
+    if(result.passed)notify('Rouleau transmis ! Direction le point de remise.','goal');
     if(result.next){Sfx.play(step.action==='take'?'pickup':'checkpoint');}
     else{
       economy.credit(result.reward);floatGain(result.reward);Sfx.play('bonus');confetti(28);
@@ -3345,7 +3363,8 @@ function tourTick(dt){
       f.serial++;notify('Ton ami est parti. Tu peux finir la livraison en solo.');worldSend(true);persist();
     }
   }else tourUI.alone=0;
-  if(f.run?.kind===5&&f.run.pair&&(!MP.on||MP.players.size===0)){f.run.pair=false;notify('Tu peux terminer les postes en solo.');worldSend(true);persist();}
+  if(f.run?.pair&&(!MP.on||MP.players.size===0)){f.run.pair=false;notify('Tu peux terminer les postes en solo.');worldSend(true);persist();}
+  if(f.run?.kind===16&&f.run.leg===1&&(!MP.on||!MP.players.size)&&f.run.owner===localActorId()){f.run.leg=2;notify('Ton ami est parti : apporte directement le rouleau au quai.');worldSend(true);persist();}
   const owner=sampleOwner();
   if(owner&&owner!==localActorId()&&!MP.players.has(owner)){
     tourUI.orphanSince+=dt;
@@ -3353,6 +3372,9 @@ function tourTick(dt){
   }else tourUI.orphanSince=0;
 }
 $('tourQuick').onclick=()=>{if(economy.tour.run)toggleQuests(true);else beginTour(economy.tour.next);};
+for(const button of $('tourDecisions').querySelectorAll('button')){
+  button.onclick=()=>{const focus=tourInput();if(focus?.step.action==='decision')tourStep(focus,button.dataset.verdict);};
+}
 const tourButton=$('tourAct');
 tourButton.onpointerdown=e=>{if(tourFocus()?.step.action!=='adjust')return;e.preventDefault();tourButton.setPointerCapture(e.pointerId);pressTour();};
 tourButton.onpointerup=releaseTour;tourButton.onpointercancel=tourButton.onlostpointercapture=()=>{tourUI.held=null;};

@@ -1,0 +1,15 @@
+ARI Factory Tycoon — V8 Quêtes secondaires
+
+Ouvre Missions (J) : 18 quêtes en tout, dont 12 nouvelles.
+Filtre par Qualité, Logistique, Maintenance ou Équipe.
+
+Bobine douteuse : inspecte le bord à l’établi, lis l’étiquette au
+stock, puis décide au pupitre de valider ou de mettre en quarantaine.
+Chaque lancement propose un cas. Une mauvaise décision laisse
+réessayer, mais réduit la récompense.
+
+Les nouvelles quêtes mêlent contrôles, réglages, livraisons de
+petits rouleaux et missions en équipe. Une seule quête est active
+à la fois par usine ; rien n’empêche de continuer à produire.
+Les anciennes quêtes, records, rôles et sauvegardes restent
+compatibles. Les nouvelles quêtes n’imposent pas de chrono.
