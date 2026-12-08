@@ -249,3 +249,7 @@ footer .touch .hico,footer .touch2 .hico {width:17px;height:17px}
   .stage[data-mode="conduite"] .map-hud {bottom:auto;top:calc(var(--rail) + 78px)}
   .stage[data-mode="conduite"] .ty-notice {left:var(--marge);transform:none;max-width:calc(100% - 155px);text-align:left}
 }
+
+.mw-side .mw-sync {color:#b4edcf;font-size:10px;line-height:1.2;}
+.mw-side .mw-sync.sync-wait {color:#ffe28c;}
+.mw-side .mw-sync[hidden] {display:none;}

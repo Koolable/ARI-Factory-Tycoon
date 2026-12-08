@@ -462,23 +462,30 @@ function animateActor(dt){
 
 const debugRotation=new URLSearchParams(location.search).get('debug')==='rotation';
 let mpVisualStatusAt=0;
-function mpVisualStatus(){
-  let chip=document.getElementById('ariSyncVisual');
+const rotationReseau=new RotationReseau();
+function mpVisualStatus(now=performance.now()){
+  const sync=$('mwSync');
+  const stale=mpGuest()&&MP.worldReady&&rotationReseau.stale(now);
+  sync.hidden=!MP.on;
+  if(MP.on){
+    const label=mpIsHost()?'Hôte':!MP.worldReady?'Synchro…':stale?'Signal en attente':'Synchronisé';
+    if(sync.textContent!==label)sync.textContent=label;
+    sync.classList.toggle('sync-wait',stale||!MP.worldReady);
+  }
+  let chip=$('ariSyncVisual');
   if(!MP.on||!debugRotation){if(chip)chip.remove();return;}
   if(!chip){
     chip=document.createElement('div');chip.id='ariSyncVisual';
     chip.style.cssText='position:fixed;bottom:57px;right:9px;z-index:1000;background:#142b31e8;color:#ffe267;border:1px solid #ffe267;border-radius:8px;padding:5px 8px;font:12px system-ui;pointer-events:none';
     document.body.append(chip);
   }
-  const age=MP.remoteAt?Math.round((Date.now()-MP.remoteAt)/100)/10:null;
-  const rpm=mpIsHost()?reel.rpm:MP.remoteRpm;
-  chip.textContent='⚙ Rotation '+(mpIsHost()?'HÔTE':MP.worldReady?'REÇUE':'EN ATTENTE')+' · '+Number(rpm||0).toFixed(1)+' tr/min'+(!mpIsHost()&&age!==null?' · '+age+'s':'');
+  const age=rotationReseau.age(now), rpm=mpIsHost()?reel.rpm:MP.remoteRpm;
+  chip.textContent='⚙ Rotation '+(mpIsHost()?'HÔTE':MP.worldReady?'REÇUE':'EN ATTENTE')+' · '+Number(rpm||0).toFixed(1)+' tr/min'+(!mpIsHost()&&Number.isFinite(age)?' · '+(age/1000).toFixed(1)+'s':'')+(stale?' · signal en attente':'');
+  if(modelView)chip.dataset.rotation=String(modelView.rotors[0]?.rotation.x??'');
+  else chip.dataset.rotation=String(mpVisualAngle(now));
 }
-function mpVisualAngle(){
-  if(!MP.on||mpIsHost()||!MP.worldReady||!Number.isFinite(MP.remoteAngle))return reel.angle;
-  // Limit extrapolation to prevent remote clients drifting when packets stop arriving.
-  const elapsed=Math.max(0,Math.min(1.0,(Date.now()-MP.remoteAt)/1000));
-  return MP.remoteAngle+MP.remoteRpm*(Math.PI*2/60)*elapsed*(MP.remoteClock||1);
+function mpVisualAngle(now=performance.now()){
+  return mpGuest()&&MP.worldReady&&mounted()?rotationReseau.angle(now)??reel.angle:reel.angle;
 }
 function draw3(dt){
   const w=stage.clientWidth,h=stage.clientHeight,pr=renderer.getPixelRatio();
@@ -499,7 +506,10 @@ function draw3(dt){
   if(shake>0){const k=shake*shake*.09;camera.position.x+=(Math.random()-.5)*k;camera.position.y+=(Math.random()-.5)*k;camera.position.z+=(Math.random()-.5)*k;shake=Math.max(0,shake-dt*2.2);}
   applySway();updateWorld(dt);
   if(stockModel){stockModel.visible=stockReady();if(stockReady())stockColor.color.setHex(Tycoon.grades[economy.order.grade].color===0xffffff?0x9ca9ad:Tycoon.grades[economy.order.grade].color);}
-  if(modelView)modelView.paintGuides(guideAngles());
+  if(modelView){
+    modelView.paintGuides(guideAngles());
+    if(mpGuest()&&MP.worldReady)modelView.paintRotation(mpVisualAngle());
+  }
   renderer.render(scene,camera);
   if(goal?.target){projected.set(goal.target.x,1.5,goal.target.z).project(camera);placePin((projected.x+1)*w/2,(1-projected.y)*h/2,projected.z>=-1&&projected.z<=1);}else placePin(0,0,false);
 }
@@ -624,7 +634,7 @@ function advanceProduction(dt){
   return changed;
 }
 function guideAngles(){
-  const elapsed=mpGuest()&&MP.worldReady?Math.min(.45,Math.max(0,(Date.now()-MP.remoteAt)/1000))*(MP.remoteClock||1):0;
+  const elapsed=mpGuest()&&MP.worldReady&&rotationReseau.packet?Math.min(.45,rotationReseau.age(performance.now())/1000)*(MP.remoteClock||1):0;
   return reel.galets.items.map(g=>g.angle+g.omega*elapsed);
 }
 function animate(now){
@@ -659,19 +669,10 @@ function animate(now){
   if(sim&&!hold){economy.playTime+=dt;tourTick(dt);}autoDelivery(dt);Sfx.motor(mounted()?reel.rpm:0,economy.maxRpm);
   income=dt>0?gain/dt:0;saveClock+=dt;if(saveClock>=2){if(sim)checkGoals();tipTriggers();persist();saveClock=0;}
   if(changed)modelView?.paint(reel);
-  // L'animation 3D des invités utilise directement la phase de rotation reçue du serveur.
-  // Un état partagé peut changer la vitesse sans changer assez la longueur pour repeindre le rouleau.
-  if(modelView&&MP.on&&!mpIsHost()&&MP.worldReady){
-    const visualAngle=mpVisualAngle();
-    if(Number.isFinite(visualAngle)){
-      for(const rotor of modelView.rotors)if(rotor)rotor.rotation.x=visualAngle;
-      if(modelView.fan)modelView.fan.rotation.z=visualAngle*4;
-    }
-  }
-  if(now-mpVisualStatusAt>500){mpVisualStatusAt=now;mpVisualStatus();}
   if(before!==reel.direction)modelView?.indicate(reel.direction);
   if(animate.bg)return;
-  if(renderer)draw3(dt);else drawPlan();refresh();
+  if(renderer)draw3(dt);else drawPlan();
+  if(now-mpVisualStatusAt>250){mpVisualStatusAt=now;mpVisualStatus();}refresh();
 }
 setInterval(()=>{if(document.hidden&&mpIsHost()&&ready){animate.bg=true;try{animate(performance.now());}finally{animate.bg=false;}}},200);
 function persist(){
@@ -2228,7 +2229,7 @@ function soundTick(dt){
 // puis diffuse l'état complet (monde ~8 fois/s, économie 2 fois/s). Plus de conflits ni de doubles débits.
 const MP={on:false,room:'ARI',id:Math.random().toString(36).slice(2,10),es:null,players:new Map(),sendT:0,lastSent:'',lastBeat:0,
   soloBackup:null,host:null,worldVersion:0,worldSeq:0,storage:null,worldTimer:0,ecoTimer:0,worldReady:false,remoteAction:false,driverId:null,
-  remoteAngle:null,remoteRpm:0,remoteAt:0,rGuide:null,lastGuide:'',noMirror:false,sentTools:new Set()};
+  remoteRpm:0,remoteClock:1,rGuide:null,lastGuide:'',noMirror:false,sentTools:new Set()};
 const coopClone=x=>JSON.parse(JSON.stringify(x));
 function mpIsHost(){return MP.on&&MP.host===MP.id;}
 function mpGuest(){return MP.on&&!mpIsHost();}
@@ -2276,7 +2277,8 @@ function worldApply(w){
     if([-1,0,1].includes(r.direction))reel.direction=r.direction;
     reel.manualRpm=r.manualRpm===null?null:Number.isFinite(r.manualRpm)?r.manualRpm:reel.manualRpm;
     reel.update();reel.galets.restore(r.galets,reel.route);
-    MP.remoteAngle=Number.isFinite(r.angle)?r.angle:reel.angle;MP.remoteRpm=reel.rpm;MP.remoteClock=Number.isFinite(r.clock)?Math.max(1,Math.min(8,r.clock)):1;MP.remoteAt=Date.now();
+    MP.remoteRpm=reel.rpm;MP.remoteClock=Number.isFinite(r.clock)?Math.max(1,Math.min(8,r.clock)):1;
+    rotationReseau.accept(Number.isFinite(r.angle)?r.angle:reel.angle,MP.remoteRpm,MP.remoteClock,performance.now(),h.location==='machine'&&!h.transfer);
     if(Math.abs(oldLen-reel.length)>1e-6)modelView?.paint(reel);
     modelView?.indicate(reel.direction);
   }
@@ -2358,7 +2360,8 @@ async function mpConnect(){
   MP.soloBackup=soloSnapshot;
   MP.room=($('mpRoom').value||'ARI').trim().slice(0,24)||'ARI';settings.mpRoom=MP.room;
   const nm=$('mpName').value.trim().slice(0,18);if(nm)settings.name=nm;applySettings();
-  Object.assign(MP,{on:true,lastSent:'',worldSeq:0,storage:null,host:null,remoteAngle:null,remoteAt:0,remoteRpm:0,worldReady:false,driverId:null,rGuide:null,sentTools:new Set()});
+  rotationReseau.reset();
+  Object.assign(MP,{on:true,lastSent:'',worldSeq:0,worldVersion:0,storage:null,host:null,remoteRpm:0,remoteClock:1,worldReady:false,driverId:null,rGuide:null,sentTools:new Set()});
   handling.driving=false;handling.autopilot=false;
   MP.es=new EventSource(`/mp/events?room=${encodeURIComponent(MP.room)}&id=${MP.id}&name=${encodeURIComponent(settings.name||'Opérateur')}`);
   MP.es.onmessage=e=>{try{mpOnMessage(JSON.parse(e.data));}catch(err){console.warn(err);}};
@@ -2383,7 +2386,9 @@ function mpDisconnect(silent){
     modelView?.paint(reel);applyEquipment();applyPlayerLook();MP.soloBackup=null;
     Tycoon.save(coopClone(solo));refresh();
   }
-  Object.assign(MP,{host:null,driverId:null,remoteAngle:null,worldReady:false,rGuide:null});
+  rotationReseau.reset();
+  Object.assign(MP,{host:null,driverId:null,remoteRpm:0,remoteClock:1,worldReady:false,rGuide:null});
+  mpVisualStatus();
   if(!silent&&was){mpStatus('Hors ligne : ta partie solo est restaurée.');notify('🌐 Partie solo restaurée.');}renderMp();
 }
 function mpPost(msg){if(!MP.on)return;const body=JSON.stringify(msg);fetch(`/mp/send?room=${encodeURIComponent(MP.room)}&id=${MP.id}`,{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:body.length<60000}).catch(()=>{});}
@@ -2417,7 +2422,9 @@ function becomeHost(fresh){
 function mpOnMessage(m){
   if(m.t==='storage'){MP.storage=m.ok;persist();return;}
   if(m.t==='host'){
-    const was=mpIsHost();MP.host=m.id;MP.storage=m.storage??null;
+    const was=mpIsHost();
+    if(MP.host!==m.id){rotationReseau.reset();MP.remoteRpm=0;MP.remoteClock=1;MP.worldVersion=0;}
+    MP.host=m.id;MP.storage=m.storage??null;
     if(mpIsHost()&&(!was||m.resume)){
       if(m.resume){ecoApply(m.resume.eco);worldApply(m.resume.world);MP.worldVersion=m.resume.v||0;}
       becomeHost(!m.hasWorld);
@@ -2427,8 +2434,13 @@ function mpOnMessage(m){
     renderMp();return;
   }
   if(m.t==='world'){
-    if(mpIsHost())return;
-    MP.worldReady=true;MP.worldVersion=m.v||0;
+    if(mpIsHost()||!m.world)return;
+    const version=Number.isSafeInteger(m.v)?m.v:null;
+    if(version!==null&&version<=MP.worldVersion&&rotationReseau.packet){
+      if(version===MP.worldVersion&&m.eco)ecoApply(m.eco);
+      return;
+    }
+    MP.worldReady=true;if(version!==null)MP.worldVersion=version;
     if(m.eco)ecoApply(m.eco);
     worldApply(m.world);
     return;

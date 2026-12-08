@@ -324,6 +324,10 @@ const Reel = (() => {
       this.amber.material.emissive.setHex(dir?0x120800:0xe08422);
       this.amber.material.emissiveIntensity=dir ? .12 : .8;
     }
+    paintRotation(angle) {
+      for(const rotor of this.rotors)if(rotor)rotor.rotation.set(angle,0,0);
+      if(this.fan)this.fan.rotation.z=angle*4; // Rapport illustratif.
+    }
     paint(state) {
       const geom=this.roll.geometry, row=Math.ceil(state.sweep/spiralStep);
       // All complete turns stay in the rotor frame. Only the contact vertex
@@ -333,8 +337,7 @@ const Reel = (() => {
       uploadRows(geom,Math.min(row,this.lastRow),Math.max(row,this.lastRow));
       this.lastRow=row;
       geom.setDrawRange(0,row*24);
-      for(const rotor of this.rotors)rotor.rotation.set(state.angle,0,0);
-      this.fan.rotation.z=state.angle*4; // Illustrative reduction in the animation.
+      this.paintRotation(state.angle);
 
       const strip=this.belt.geometry;
       state.route.forEach((p,i)=>writeStation(strip,i,p));

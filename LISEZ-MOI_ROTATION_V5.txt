@@ -1,0 +1,26 @@
+ARI FACTORY TYCOON — ROTATION MULTIJOUEUR V5
+
+Cette copie reprend le jeu Équipe du 3 décembre. La version en ligne n’a pas été modifiée.
+
+Pour essayer
+1. Extrais le ZIP.
+2. Dans le dossier extrait, lance : node multijoueur/serveur.js
+3. Ouvre l’adresse affichée par le serveur /jeu-operateur.html.
+4. Dans deux navigateurs (ou profils séparés), rejoins une même salle de test
+   via « Multijoueur ». L’hôte ouvre le pupitre et clique sur « Enrouler ».
+5. Pour comparer l’hôte et l’invité, ajoute ?debug=rotation à la fin de l’adresse.
+   Le bandeau indique le régime transmis et l’âge du dernier état réseau.
+   Les deux repères jaunes sur l’arbre rendent la rotation visible.
+
+Ce qui change
+- La bobine chez l’invité bouge entre les mises à jour de l’hôte sans saut à chaque message.
+- Le visuel se fige si les mises à jour cessent, et reprend dès leur retour.
+- La jauge affiche « Synchronisé » ou « Signal en attente » côté invité.
+- Le serveur, les missions et les règles de production ne changent pas.
+
+Pour un déploiement ultérieur, conserve la racine Render vide et la commande
+de démarrage : node multijoueur/serveur.js. Vérifie que le nouveau fichier
+rotation-reseau.js accompagne jeu-operateur.html, jeu-operateur.js,
+enroulement.js et interface-atelier.css.
+
+Tests unitaires : node --test tests/rotation-reseau.test.cjs
