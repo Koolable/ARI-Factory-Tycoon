@@ -1,0 +1,29 @@
+/* V6 : salon et tableau de progression. */
+.ari-lobby{margin:0 0 16px;padding:15px 16px;border:1px solid #406071;border-radius:12px;background:linear-gradient(130deg,#244257,#142635 80%)}
+.ari-lobby h3{margin:3px 0;font:750 22px/1.1 var(--titre);color:#fff}
+.ari-lobby p{margin:6px 0 0;color:#ccdeea}
+.ari-lobby .eyebrow,.dispatch-board>.eyebrow{color:var(--menthe)}
+.ari-lobby-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+.ari-lobby-actions button{min-height:44px}
+#mpShare{border-color:#72baaa;color:#bcf5e5}
+#mpInviteOutput{margin:6px 0 12px}
+#mpInviteOutput input{margin-top:5px;width:100%;min-height:40px;background:#10202d;color:#eef8ff;border:1px solid #6395a8;padding:8px;border-radius:6px;font:13px var(--chiffres)}
+#mpStatus{padding:9px 10px;border-left:3px solid #70b7ab;background:#182e3e;border-radius:4px;color:#d9edf5}
+#mpRoom{text-transform:none}
+.dispatch-board{margin:0 0 14px;padding:12px;border:1px solid #3b586e;border-radius:10px;background:#132734}
+.dispatch-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0 0}
+.dispatch-card{min-width:0;padding:9px;border:1px solid #355266;border-radius:7px;display:grid;gap:4px;background:#1a3041}
+.dispatch-card small{color:#c3d6e0;overflow-wrap:anywhere}
+.dispatch-card progress{width:100%;height:8px;accent-color:#79d9be}
+.dispatch-card[data-done=true]{border-color:#398973}
+.dispatch-card[data-done=true] b{color:#a7edd7}
+.dispatch-card em{font:650 12px var(--chiffres);color:#ffd477}
+@media(max-width:520px){.ari-lobby{padding:10px 12px}.ari-lobby-actions>*{flex:1 1 43%}.dispatch-grid{grid-template-columns:1fr}.dispatch-card{grid-template-columns:minmax(0,1fr) max-content;column-gap:8px}.dispatch-card small,.dispatch-card progress{grid-column:1/-1}.dispatch-card em{grid-column:2;grid-row:1}}
+.bar .game-nav #mpBtn[data-coop=true]{position:relative;background:#173c3d;color:#b8ffe6;border-color:#548d80}
+#mpBtn[data-coop=true]::after{content:'';position:absolute;right:5px;top:5px;width:5px;height:5px;border-radius:50%;background:#79e7bd}
+.stage .hud{border-left:3px solid #e6ba63;background:linear-gradient(145deg,#26394af7,#101d2bf6)}
+.stage .hud.tour-active{border-left-color:var(--menthe)}
+.hud .tour-quick:focus-visible,#mpShare:focus-visible{outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.stage .ty-toast,.dispatch-card progress,.hud .mission-track i{animation:none!important;transition:none!important}}
+.stage .tour-card.rush-card{border-color:#d87a58;background:linear-gradient(120deg,#5b3432,#293e4d)}
+.stage .tour-card.rush-card b::before{content:'NOUVEAU · ';color:#ffb48e;font-size:10px}

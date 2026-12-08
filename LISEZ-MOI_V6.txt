@@ -1,0 +1,21 @@
+ARI Factory Tycoon — V6 Escouade
+
+Menu Multijoueur :
+- « Nouveau code » propose un salon distinct. Le bouton « Rejoindre la salle »
+  ouvre la session et « Copier le lien » donne une invitation à partager.
+- Le lien ouvre le jeu sur le salon choisi. Ton ami choisit son pseudo et
+  confirme son entrée : aucun passage en multijoueur automatique.
+- Si le navigateur interdit le presse-papiers, le lien reste sélectionnable.
+
+Missions :
+- Le tableau des objectifs révèle quatre bonus, dont deux pour jouer en équipe.
+- Un relais à deux terminé en 35 s maximum rapporte 40 € de plus.
+- Les objectifs utilisent le système de sauvegarde existant et la caisse
+  partagée en multijoueur. Ils n'effacent pas ta partie précédente.
+
+Démarrage local : node multijoueur/serveur.js
+Validation : node --test tests/*.test.cjs
+
+Nouveau : Alerte atelier, solo ou groupe. Trois postes dans l'ordre en
+50 secondes. En groupe, deux activations de suite ne peuvent pas être
+faites par la même personne. 200 €, plus 50 € si vous terminez en 25 s.

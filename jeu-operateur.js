@@ -1631,7 +1631,7 @@ function menuTab(tab){
   for(const b of document.querySelectorAll('.menu-tabs button'))b.classList.toggle('on',b.dataset.mtab===tab);
   for(const p of document.querySelectorAll('.mpanel'))p.hidden=p.dataset.mpanel!==tab;
   if(tab==='saves')renderSlots();
-  if(tab==='mp'){$('mpName').value=settings.name||'';$('mpRoom').value=settings.mpRoom||'ARI';renderMp();if(!location.protocol.startsWith('http'))mpStatus('Pour jouer à plusieurs, lance d’abord le serveur multijoueur (voir les étapes ci-dessous).');}
+  if(tab==='mp'){$('mpName').value=settings.name||'';$('mpRoom').value=MP.on?MP.room:mpRoomDraft??(invitationSalle||settings.mpRoom||'ARI');renderMp();if(!location.protocol.startsWith('http'))mpStatus('Pour jouer à plusieurs, lance d’abord le serveur multijoueur (voir les étapes ci-dessous).');}
   if(tab==='settings'){$('setName').value=settings.name||'';$('setVest').value=String(settings.vest??0xff7a1a);$('setFps').checked=!!settings.showFps;$('setAuto').checked=settings.autoPerf!==false;$('setAmb').checked=settings.ambient!==false;$('setMusic').checked=!!settings.music;$('setGender').value=settings.gender||'m';$('setSkin').value=String(settings.skin??1);$('setHairC').value=String(settings.hairC??1);$('setVolume').value=Math.round(settings.volume*100);$('setShadows').checked=settings.shadows;$('setDust').checked=settings.dust;$('setQuality').value=String(settings.quality);$('setSens').value=Math.round(settings.sens*100);$('setFollow').checked=camFollow;$('setMute').checked=Sfx.muted;}
 }
 for(const b of document.querySelectorAll('.menu-tabs button'))b.onclick=()=>menuTab(b.dataset.mtab);
@@ -2023,6 +2023,16 @@ function renderQuests(){
     h+=`<div class="qitem ${st}"><span>${st==='done'?'✅':st==='cur'?'🎯':'🔒'}</span><div><b>${q.title}</b><small>${st==='lock'?'Termine la mission précédente pour la débloquer.':q.desc}</small></div><em>${money(q.reward)}</em></div>`;
   });
   $('questList').innerHTML=h+recordsHtml();
+  refreshDispatch();
+}
+let dispatchSignature='';
+function refreshDispatch(){
+  const cards=Escouade.niveau(economy);
+  const items=cards.map(o=>({...o,valeur:Math.min(o.cible,Math.max(0,Math.floor(o.actuel)||0)),fait:economy.done.includes(o.id)}));
+  const signature=JSON.stringify(items);
+  if(signature===dispatchSignature)return;
+  dispatchSignature=signature;
+  $('dispatchBoard').innerHTML='<span class="eyebrow">Objectifs de l’atelier · '+items.filter(o=>o.fait).length+' / '+items.length+'</span><div class="dispatch-grid">'+items.map(o=>`<article class="dispatch-card" data-done="${o.fait}"><b>${o.titre}</b><small>${o.valeur} / ${o.cible} · ${o.unite}</small><progress value="${o.valeur}" max="${o.cible}" aria-label="${o.titre}"></progress><em>${o.fait?'Obtenu':'+'+money(o.prime)}</em></article>`).join('')+'</div>';
 }
 function toggleQuests(on=$('questModal').hidden){if(dayOpen||menuOpen)return;$('questModal').hidden=!on;paused=on&&!MP.on;if(on){renderQuests();Sfx.play('click');}}
 $('questBtn').onclick=()=>toggleQuests();$('questClose').onclick=()=>toggleQuests(false);
@@ -2351,26 +2361,30 @@ function hostAct(m){
 }
 const mpStatus=t=>{const e=$('mpStatus');if(e)e.textContent=t;};
 async function mpConnect(){
+  const room=Escouade.salle($('mpRoom').value);
+  if(!room){mpStatus('Entre un code de salon valide ou génère un nouveau code.');$('mpRoom').focus();return;}
+  if(MP.on||mpJoining)return;
   if(!location.protocol.startsWith('http')){mpStatus('Pour jouer à plusieurs, lance le serveur (node multijoueur/serveur.js) puis ouvre le jeu par l’adresse qu’il affiche (http://…).');Sfx.play('error');return;}
-  try{const r=await fetch('/mp/ping',{cache:'no-store'});if(!r.ok)throw 0;}catch{mpStatus('Serveur multijoueur introuvable. Lance : node multijoueur/serveur.js');Sfx.play('error');return;}
+  mpJoining=true;renderMp();mpStatus('Connexion au serveur…');
+  try{const r=await fetch('/mp/ping',{cache:'no-store',signal:AbortSignal.timeout(20000)});if(!r.ok)throw 0;}catch{mpStatus('Serveur injoignable. Attends quelques secondes et réessaie.');Sfx.play('error');return;}finally{mpJoining=false;renderMp();}
   // La partie SOLO est mise de côté : l'usine commune ne l'écrase jamais.
   if(MP.on)mpDisconnect(true);
   const soloSnapshot=coopClone(snapshot());
   if(!Tycoon.save(soloSnapshot)){mpStatus('⚠ Sauvegarde solo indisponible : vérifie que le stockage du navigateur est autorisé.');return;}
   MP.soloBackup=soloSnapshot;
-  MP.room=($('mpRoom').value||'ARI').trim().slice(0,24)||'ARI';settings.mpRoom=MP.room;
+  MP.room=room;settings.mpRoom=room;invitationSalle='';mpRoomDraft=null;$('mpRoom').value=room;
   const nm=$('mpName').value.trim().slice(0,18);if(nm)settings.name=nm;applySettings();
   rotationReseau.reset();
   Object.assign(MP,{on:true,lastSent:'',worldSeq:0,worldVersion:0,storage:null,host:null,remoteRpm:0,remoteClock:1,worldReady:false,driverId:null,rGuide:null,sentTools:new Set()});
-  handling.driving=false;handling.autopilot=false;
+  handling.driving=false;handling.autopilot=false;paused=false;
   MP.es=new EventSource(`/mp/events?room=${encodeURIComponent(MP.room)}&id=${MP.id}&name=${encodeURIComponent(settings.name||'Opérateur')}`);
   MP.es.onmessage=e=>{try{mpOnMessage(JSON.parse(e.data));}catch(err){console.warn(err);}};
-  MP.es.onerror=()=>mpStatus('Connexion perdue… nouvelle tentative automatique.');
-  MP.es.onopen=()=>{mpStatus('Connecté à la salle « '+MP.room+' ».');notify('🌐 Connecté à la salle « '+MP.room+' » : tes amis peuvent te rejoindre.');Sfx.play('arrive');MP.lastSent='';};
+  MP.es.onerror=()=>{renderMp();mpStatus('Connexion perdue… nouvelle tentative automatique.');};
+  MP.es.onopen=()=>{renderMp();mpStatus('Connecté à la salle « '+MP.room+' ».');notify('🌐 Connecté à la salle « '+MP.room+' » : tes amis peuvent te rejoindre.');Sfx.play('arrive');MP.lastSent='';};
   $('chat').hidden=false;renderMp();
 }
 function mpDisconnect(silent){
-  if(MP.es){MP.es.close();MP.es=null;}const was=MP.on;MP.on=false;
+  if(MP.es){MP.es.close();MP.es=null;}const was=MP.on;MP.on=false;paused=menuOpen||!$('questModal').hidden;
   for(const id of teamSignals.keys())removeSignal(id);lastSignal=-Infinity;
   for(const p of MP.players.values())removeRemote(p);MP.players.clear();$('chat').hidden=true;
   if(was&&MP.soloBackup){
@@ -2649,13 +2663,27 @@ $('chatInput').addEventListener('keydown',e=>{
   else if(e.key==='Escape')closeChat();
 });
 for(const b of document.querySelectorAll('[data-emote]'))b.onclick=()=>{mpPost({t:'e',e:b.dataset.emote});cheer();chatLine(settings.name||'Moi',b.textContent);};
+let mpListMarkup='',mpLobbyKey='';
 function renderMp(){
   const list=$('mpList');if(!list)return;
+  const lobbyKey=JSON.stringify([MP.on,MP.room,MP.players.size,mpJoining,MP.es?.readyState,invitationSalle]);
+  if(lobbyKey!==mpLobbyKey){
+    mpLobbyKey=lobbyKey;
+    const badge=$('mpBtn');badge.dataset.coop=String(MP.on);badge.title=MP.on?'Multijoueur · '+(MP.players.size+1)+' joueur(s)':'Multijoueur';badge.setAttribute('aria-label',badge.title);
+    $('mpJoin').hidden=MP.on;$('mpJoin').disabled=mpJoining;$('mpNew').hidden=MP.on;$('mpNew').disabled=mpJoining;
+    $('mpLeave').hidden=!MP.on;$('mpShare').hidden=!MP.on||MP.es?.readyState!==EventSource.OPEN;
+    $('mpRoom').readOnly=MP.on||mpJoining;$('mpName').readOnly=MP.on||mpJoining;
+    $('mpTitle').textContent=MP.on?'Salon '+MP.room:invitationSalle?'Invitation reçue':'Monte ton équipe';
+    $('mpIntro').textContent=MP.on?'Partage le lien, puis lancez un relais ou une chasse aux balises.':invitationSalle?'Le code est déjà rempli. Choisis ton pseudo et rejoins tes amis.':'Rejoins un salon, puis partage son lien. Les achats sont communs. Ta partie solo reste séparée.';
+    if(!MP.on){$('mpInviteOutput').hidden=true;$('mpInviteFeedback').textContent='';}
+  }
   $('teamChoices').hidden=!MP.on;setTeamButtons();
   const rows=[`<div class="slot"><div><b>💶 Caisse commune : ${money(economy.cash)}</b><small>Usine, bobines et économie partagées dans « ${MP.room.replace(/[<>&]/g,'')} »</small></div></div>`,`<div class="slot"><div><b>${(settings.name||'Opérateur').replace(/[<>&]/g,'')} (toi)</b><small>Opérateur connecté</small></div></div>`];
   for(const p of MP.players.values())rows.push(`<div class="slot"><div><b>${String(p.name).replace(/[<>&]/g,'')}${MP.host===p.id?' · hôte':''}${MP.driverId===p.id?' · 🚜 conduit':''}</b><small>Partage la caisse commune</small></div></div>`);
-  list.innerHTML=MP.on?rows.join(''):'';
-  $('chatHead').textContent=MP.on?'🌐 Salle « '+MP.room+' » · '+(MP.players.size+1)+' joueur(s) · Entrée pour écrire':'';
+  const markup=MP.on?rows.join(''):'';
+  if(markup!==mpListMarkup){mpListMarkup=markup;list.innerHTML=markup;}
+  const heading=MP.on?'🌐 Salle « '+MP.room+' » · '+(MP.players.size+1)+' joueur(s) · Entrée pour écrire':'';
+  if($('chatHead').textContent!==heading)$('chatHead').textContent=heading;
 }
 function setTeamButtons(){
   const unavailable=!MP.worldReady||!MP.players.size||!!economy.tour.run;
@@ -2664,7 +2692,25 @@ function setTeamButtons(){
 $('relayInvite').onclick=()=>{toggleMenu(false);beginTour(3);};
 $('huntInvite').onclick=()=>{toggleMenu(false);beginTour(4);};
 $('pingBtn').onclick=()=>pingHere();
+let invitationSalle=Escouade.lire(location.href),mpJoining=false,mpRoomDraft=null;
+$('mpRoom').addEventListener('input',()=>{mpRoomDraft=$('mpRoom').value;});
 $('mpJoin').onclick=()=>mpConnect();$('mpLeave').onclick=()=>mpDisconnect();
+$('mpNew').onclick=()=>{
+  const seed=crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase().padStart(6,'0');
+  invitationSalle='';mpRoomDraft='ARI-'+seed;$('mpRoom').value=mpRoomDraft;renderMp();mpStatus('Nouveau code prêt. Rejoins la salle, puis partage le lien.');
+};
+$('mpShare').onclick=async()=>{
+  const url=Escouade.lien(location.href,MP.room);
+  if(!url)return;
+  $('mpInviteUrl').value=url;$('mpInviteOutput').hidden=false;
+  try{await navigator.clipboard.writeText(url);
+    $('mpInviteFeedback').textContent='Lien copié. Tu peux l’envoyer à tes amis.';
+  }catch{
+    $('mpInviteUrl').focus();$('mpInviteUrl').select();
+    $('mpInviteFeedback').textContent='Copie le lien sélectionné pour le partager.';
+  }
+};
+for(const id of ['mpRoom','mpName'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();mpConnect();}});
 addEventListener('pagehide',()=>{if(MP.es)MP.es.close();});
 $('mpBtn').onclick=()=>{toggleMenu(true);menuTab('mp');};
 function setMute(m){
@@ -2973,7 +3019,7 @@ const tourSites={
   bench:{x:-4.92,z:-2.18,label:'Établi',height:.969},guide:{x:-.65,z:-2.18,label:'Guide-bande',height:.77},
   desk:{...station,label:'Pupitre',height:1.12},inbound:{...reception,label:'Réception',height:.72}
 };
-const tourVerbs={mark:'Allumer la balise',take:'Prendre le petit rouleau',give:'Donner le rouleau',pass:'Passer le rouleau',scan:'Scanner l’étiquette',adjust:'Ajuster le couple'};
+const tourVerbs={restart:'Relancer le poste',mark:'Allumer la balise',take:'Prendre le petit rouleau',give:'Donner le rouleau',pass:'Passer le rouleau',scan:'Scanner l’étiquette',adjust:'Ajuster le couple'};
 const isDelivery=r=>!!r&&(r.kind===0||r.kind===3);
 const tourPeople=id=>id===localActorId()?{...player,drv:handling.driving,ko:ko.t>0,cr:!!ko.carriedBy}:MP.players.get(id)?.target;
 const teammateName=id=>MP.players.get(id)?.name||'ton ami';
@@ -3057,6 +3103,7 @@ function tourGoal(){
   const who=other?(MP.players.get(r.owner)?.name||'Ton collègue'):'';
   const instruction=other?who+' apporte le rouleau':tourVerbs[step.action];
   let text=instruction+' · '+(target?.label||'Rendez-vous');
+  if(r.kind===5)return {tour:true,step:r.leg+1,text:r.pair&&r.lastActor===localActorId()?'À ton coéquipier de relancer '+target.label+' !':'Urgence : relance le poste « '+target.label+' ». ',target};
   if(r.kind===4)return {tour:true,step:r.leg+1,text:handling.driving?'Descends à pied pour allumer une balise.':target.label+' · approche-toi d’une balise bleue.',target};
   if(isDelivery(r)){
     const destination=step.place==='quay'?'au quai d’expédition':'à la réception';
@@ -3071,7 +3118,7 @@ function tourFocus(){
   if(!ready||panel||help||menuOpen||shopOpen||dayOpen||phoneOpen||paused||!$('questModal').hidden||
     $('workBoard').open||!$('chatInput').hidden||handling.driving||ko.t>0||ko.carriedBy||player.y>.12)return null;
   const f=economy.tour,step=localTourStep();
-  if(!step||evt.cur?.id==='fire'||course.running||step.action==='give'&&sampleOwner()!==localActorId())return null;
+  if(!step||(f.run?.kind===5&&f.run.pair&&f.run.lastActor===localActorId())||evt.cur?.id==='fire'||course.running||step.action==='give'&&sampleOwner()!==localActorId())return null;
   const target=tourSite(step.place);
   return target&&Math.hypot(player.x-target.x,player.z-target.z)<=(isDelivery(f.run)?1.48:1.32)?{step,target,key:f.serial+'/'+f.run.leg+(f.run.kind===4?'/'+step.place:'')}:null;
 }
@@ -3108,7 +3155,7 @@ function refreshTour(){
     if(meter){const band=Tournees.band(f);sty('tourBand','left',(100*(band.center-band.width/2))+'%');
       sty('tourBand','width',(100*band.width)+'%');sty('tourNeedle','left',(100*meterValue(a==='adjust',now)).toFixed(1)+'%');}
   }
-  if(!$('questModal').hidden)renderTourMenu();
+  if(!$('questModal').hidden){renderTourMenu();refreshDispatch();}
 }
 function renderTourMenu(){
   const f=economy.tour,r=f.run,key=JSON.stringify([f.serial,r?.leg||0,!!r,f.best,f.wins,MP.on,MP.players.size]);
@@ -3117,8 +3164,9 @@ function renderTourMenu(){
   ui('p',box,'Choisis une mission à faire pendant la production. Une réussite accélère l’enroulement de 50 % pendant 16 s.');
   const count=[1,2,4].filter(mask=>f.stamps&mask).length;
   ui('p',box,'Prime de polyvalence · '+count+'/3 spécialités · +60 € pour les trois.'+(f.relays?'  Relais réussis : '+f.relays+'.':''));
-  Tournees.cards.forEach((card,i)=>{
-    const b=ui('button',box);b.type='button';b.className='tour-card';b.disabled=!!r||!!card.coop&&(!MP.on||!MP.players.size);
+  [5,0,1,2,3,4].forEach(i=>{
+    const card=Tournees.cards[i];
+    const b=ui('button',box);b.type='button';b.className=i===5?'tour-card rush-card':'tour-card';b.disabled=!!r||!!card.coop&&(!MP.on||!MP.players.size);
     ui('b',b,(f.stamps&(1<<i)?'✓ ':'')+card.name);
     ui('em',b,(i===4?'2 à 8 joueurs':card.coop?'2 joueurs':!card.limit?'Sans chrono':card.limit+' s')+' · '+money(card.pay));
     ui('small',b,card.detail+(f.best[i]?' Record : '+fmt1(f.best[i])+' s.':''));
@@ -3165,10 +3213,11 @@ function applyTour(a,who){
   if(serial!==f.serial||!who)return;
   if(cmd==='start'){
     if(Tournees.cards[leg]?.coop&&(!MP.on||!MP.players.size))return;
-    if(!Tournees.start(f,leg,now,serial))return;
+    if(!Tournees.start(f,leg,now,serial,MP.on&&MP.players.size>0))return;
     Sfx.play('start');
+    if(leg===5)notify('Alerte atelier : 50 s pour relancer trois postes !'+(f.run.pair?' Alternez à chaque poste.':''),'goal');
     if(leg===4)notify('Trouvez les trois balises bleues ! Répartissez-vous les postes.','goal');
-    if(leg===3)notify('Relais à deux lancé ! Un de vous prend le rouleau sur l’établi.','goal');
+    if(leg===3)notify('Relais à deux lancé ! Un de vous prend le rouleau sur l’établi. Prime si vous finissez en 35 s.','goal');
   }else if(cmd==='stop'&&r){
     f.run=null;notify('Tournée arrêtée. Choisis-en une autre avec J.');
   }else if(cmd==='step'&&r){
@@ -3186,11 +3235,13 @@ function applyTour(a,who){
     }
     const result=Tournees.finishStep(f,now,serial,leg,credited,value);if(!result||result.miss)return;
     if(result.marked)notify(tourSite(value).label+' · balise allumée ('+result.count+'/3).');
+    if(result.restarted)notify('Poste relancé · '+f.run.leg+'/3'+(f.run.pair?' · À un autre joueur !':'')+'.');
     if(result.passed)notify('Rouleau transmis ! Direction la réception.','goal');
     if(result.next){Sfx.play(step.action==='take'?'pickup':'checkpoint');}
     else{
       economy.credit(result.reward);floatGain(result.reward);Sfx.play('bonus');confetti(28);
-      notify(Tournees.cards[result.kind].name+' · '+fmt1(result.seconds)+' s · +'+money(result.reward)+(result.variety?' · prime polyvalence incluse':result.record?' · record !':'')+' · cadence +50 %','goal');
+      notify(Tournees.cards[result.kind].name+' · '+fmt1(result.seconds)+' s · +'+money(result.reward)+(result.speedBonus?' · prime chrono incluse':result.variety?' · prime polyvalence incluse':result.record?' · record !':'')+' · cadence +50 %','goal');
+      checkGoals();
     }
   }else return;
   if(!MP.remoteAction)worldSend(true);persist();refresh();
@@ -3213,6 +3264,7 @@ function tourTick(dt){
       f.serial++;notify('Ton ami est parti. Tu peux finir la livraison en solo.');worldSend(true);persist();
     }
   }else tourUI.alone=0;
+  if(f.run?.kind===5&&f.run.pair&&(!MP.on||MP.players.size===0)){f.run.pair=false;notify('Tu peux terminer les postes en solo.');worldSend(true);persist();}
   const owner=sampleOwner();
   if(owner&&owner!==localActorId()&&!MP.players.has(owner)){
     tourUI.orphanSince+=dt;
@@ -3324,6 +3376,8 @@ function updateReceiver(dt){
   n.blob.position.set(x,.008,z);
 }
 
-addEventListener('pagehide',persist);refreshTycoon();startup();requestAnimationFrame(animate);
+addEventListener('pagehide',persist);refreshTycoon();startup();
+if(invitationSalle){toggleMenu(true);menuTab('mp');}
+requestAnimationFrame(animate);
 
 })();

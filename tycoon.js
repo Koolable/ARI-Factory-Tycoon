@@ -48,6 +48,7 @@ const Tycoon = (()=>{
     {id:'driver',name:'Cariste',icon:'🚜',price:1500,salary:15,color:0xd04a3a,detail:'Conduit l’engin tout seul : réception → machine → camion. Il attend si tu bloques le passage.'}
   ];
   const achievements=[
+    ...Escouade.niveau({tour:{relays:0,best:[0,0,0,0,0]},shipped:0,contractsDone:0}).map((o,i)=>({id:o.id,name:o.titre,detail:o.cible+' × '+o.unite,reward:o.prime,test:e=>Escouade.niveau(e)[i].actuel>=o.cible})),
     {id:'first',name:'Première vente',detail:'Vendre une bobine',reward:50,test:e=>e.shipped>=1},
     {id:'five',name:'Petite série',detail:'Vendre 5 bobines',reward:150,test:e=>e.shipped>=5},
     {id:'twenty',name:'Production en série',detail:'Vendre 20 bobines',reward:600,test:e=>e.shipped>=20},
