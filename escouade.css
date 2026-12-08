@@ -27,3 +27,19 @@
 @media (prefers-reduced-motion:reduce){.stage .ty-toast,.dispatch-card progress,.hud .mission-track i{animation:none!important;transition:none!important}}
 .stage .tour-card.rush-card{border-color:#d87a58;background:linear-gradient(120deg,#5b3432,#293e4d)}
 .stage .tour-card.rush-card b::before{content:'NOUVEAU · ';color:#ffb48e;font-size:10px}
+/* Le menu des rôles reste atteignable pendant une partie. */
+.role-board{margin:12px 0;padding:13px;border:1px solid #547da3;border-radius:10px;background:#172e42}
+.role-board h3{margin:0 0 3px;color:#f5fbff}.role-board p{margin:3px 0 9px}
+.role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.role-card{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:3px;min-height:77px;padding:8px 10px;border:1px solid #4d718c;border-radius:8px;background:#243d56;color:#f1f8ff}
+.role-card small{color:#d2e3ee}
+.role-card .role-places{font:700 11px var(--chiffres);color:#abddff}
+.role-card:disabled{opacity:.67;cursor:not-allowed}
+.role-card[aria-pressed=true]{border-color:#86e9c5;background:#204941;color:#c5ffe8;opacity:1}
+.role-shortcuts{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+.role-shortcuts button{min-height:42px}
+.role-board [role=status]{min-height:1.2em;margin-bottom:0}
+@media(max-width:440px){.role-board{padding:9px}.role-card{min-height:66px;padding:7px;font-size:12px}.role-card small{font-size:10px}}
+.role-plan{display:grid;gap:3px;margin-top:8px;padding:8px 10px;border-left:3px solid #86e9c5;border-radius:4px;background:#1a3b46;color:#d4ede8}
+.role-plan span{font-size:12px}
+#roleActions{display:flex;flex-wrap:wrap;gap:7px}

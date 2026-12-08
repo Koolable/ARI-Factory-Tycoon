@@ -1,0 +1,48 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const Roles=require('../roles-atelier.js');
+test('les postes de travail respectent leur capacité et le renfort n’est pas limité',()=>{
+  const roster=new Map(['a','b','c','d','e'].map(id=>[id,{role:'libre'}]));
+  assert.equal(Roles.affecter(roster,'a','production'),'ok');
+  assert.equal(Roles.affecter(roster,'a','production'),'identique');
+  assert.equal(Roles.affecter(roster,'b','production'),'complet');
+  assert.equal(Roles.affecter(roster,'b','manutention'),'ok');
+  assert.equal(Roles.affecter(roster,'c','manutention'),'ok');
+  assert.equal(Roles.affecter(roster,'d','manutention'),'complet');
+  assert.equal(Roles.affecter(roster,'d','livraison'),'ok');
+  assert.equal(Roles.affecter(roster,'d','production'),'complet');
+  assert.equal(roster.get('d').role,'livraison');
+  roster.delete('a');
+  assert.equal(Roles.affecter(roster,'d','production'),'ok');
+  assert.equal(Roles.affecter(roster,'e','livraison'),'ok');
+  assert.equal(Roles.affecter(roster,'b','libre'),'ok');
+  assert.equal(Roles.affecter(roster,'c','libre'),'ok');
+  assert.equal(Roles.compte(roster,'libre'),2);
+  assert.equal(Roles.affecter(roster,'z','livraison'),'invalide');
+  assert.equal(Roles.affecter(roster,'b','constructor'),'invalide');
+});
+test('à deux tous les postes sont couverts sans demander un troisième joueur',()=>{
+  const roster=new Map([['a',{role:'libre'}],['b',{role:'libre'}]]);
+  let plan=Roles.couverture(roster);
+  assert.deepEqual(plan.get('a'),['production']);
+  assert.deepEqual(plan.get('b'),['manutention','livraison']);
+  Roles.affecter(roster,'a','livraison');Roles.affecter(roster,'b','production');
+  plan=Roles.couverture(roster);
+  assert.deepEqual(new Set([...plan.values()].flat()),new Set(['production','manutention','livraison']));
+  assert.ok(plan.get('a').includes('livraison'));
+  assert.ok(plan.get('b').includes('production'));
+  roster.set('c',{role:'libre'});
+  assert.deepEqual([...Roles.couverture(roster).values()],[['livraison'],['production'],['manutention']]);
+});
+test('quatre postes sont couverts et se redistribuent après un départ',()=>{
+  const roster=new Map(['a','b','c','d'].map(id=>[id,{role:'libre'}]));
+  assert.deepEqual([...Roles.couverture(roster).values()],[['production'],['manutention'],['livraison'],['manutention']]);
+  Roles.affecter(roster,'a','livraison');Roles.affecter(roster,'b','production');
+  Roles.affecter(roster,'c','manutention');Roles.affecter(roster,'d','manutention');
+  roster.delete('a');
+  const plan=Roles.couverture(roster);
+  assert.equal(roster.get('b').role,'production');
+  assert.ok([...plan.values()].some(p=>p.includes('livraison')));
+  roster.delete('b');roster.delete('c');
+  assert.deepEqual(new Set(Roles.couverture(roster).get('d')),new Set(['production','manutention','livraison']));
+});

@@ -1546,10 +1546,19 @@ function handleLines(events){
 }
 // ---- Journées : bilan, graphique, réputation ----
 function dayTick(){
-  if(Math.floor(economy.playTime/DAY)+1>economy.day.n){const sum=economy.closeDay();showDay(sum);mpPost({t:'day',sum});questEvent('day',{sum});checkGoals();persist();}
+  if(Math.floor(economy.playTime/DAY)+1>economy.day.n){const sum=economy.closeDay();if(MP.on){receiveTeamDay(sum);mpPost({t:'day',sum});}else showDay(sum);questEvent('day',{sum});checkGoals();persist();}
+}
+let lastTeamDay=null;
+function receiveTeamDay(s){
+  if(!s||!Number.isFinite(s.n)||!Number.isFinite(s.profit))return;
+  lastTeamDay=s;renderRoles();
+  MP.noMirror=true;
+  try{notify('Jour '+s.n+' terminé · '+(s.profit>=0?'+':'−')+money(Math.abs(s.profit))+' · Bilan dans Multijoueur.');}
+  finally{MP.noMirror=false;}
 }
 function showDay(s){
   dayOpen=true;paused=!MP.on;input.clear();
+  $('dayNext').textContent=MP.on?'Retour à l’atelier':'Commencer la journée suivante ☀️';
   const neg=v=>v>=.5?'−'+money(v):money(0);
   const row=(label,v,cls='')=>`<div class="drow ${cls}"><span>${label}</span><b>${v}</b></div>`;
   const dr=s.repEnd-s.repStart;
@@ -1567,7 +1576,7 @@ function drawDayChart(){
   h.forEach((d,i)=>{const x=i*bw+bw*.2,bh=(d.profit/maxP)*(H*.42);g.fillStyle=d.profit>=0?'#3fbf7a':'#e5483b';g.fillRect(x,d.profit>=0?mid-bh:mid,bw*.6,Math.abs(bh));g.fillStyle='#a9bcb5';g.font='11px system-ui';g.textAlign='center';g.fillText('J'+d.day,x+bw*.3,H-4);});
   g.strokeStyle='#ffc255';g.lineWidth=2.5;g.beginPath();h.forEach((d,i)=>{const x=i*bw+bw*.5,y=H*.9-(d.cash/maxC)*H*.8;i?g.lineTo(x,y):g.moveTo(x,y);});g.stroke();
 }
-$('dayNext').onclick=()=>{$('dayModal').hidden=true;dayOpen=false;paused=menuOpen&&!MP.on;Sfx.play('click');notify('☀️ Début de la journée '+economy.day.n+'.');tip('day');};
+$('dayNext').onclick=()=>{$('dayModal').hidden=true;dayOpen=false;paused=menuOpen&&!MP.on;Sfx.play('click');if(!MP.on){notify('☀️ Début de la journée '+economy.day.n+'.');tip('day');}};
 function gameClock(t=economy.playTime){const m=8*60+Math.floor((t%DAY)/DAY*600);return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
 // ---- Didacticiel : une bulle d'aide par nouveauté, une seule fois ----
 const TIPS={
@@ -1630,6 +1639,8 @@ function toggleMenu(on=!menuOpen){
 function menuTab(tab){
   for(const b of document.querySelectorAll('.menu-tabs button'))b.classList.toggle('on',b.dataset.mtab===tab);
   for(const p of document.querySelectorAll('.mpanel'))p.hidden=p.dataset.mpanel!==tab;
+  $('menuState').textContent=MP.on?'L’usine reste active pendant que tu consultes le menu.':'Le jeu est en pause.';
+  $('soloRoles').hidden=MP.on;
   if(tab==='saves')renderSlots();
   if(tab==='mp'){$('mpName').value=settings.name||'';$('mpRoom').value=MP.on?MP.room:mpRoomDraft??(invitationSalle||settings.mpRoom||'ARI');renderMp();if(!location.protocol.startsWith('http'))mpStatus('Pour jouer à plusieurs, lance d’abord le serveur multijoueur (voir les étapes ci-dessous).');}
   if(tab==='settings'){$('setName').value=settings.name||'';$('setVest').value=String(settings.vest??0xff7a1a);$('setFps').checked=!!settings.showFps;$('setAuto').checked=settings.autoPerf!==false;$('setAmb').checked=settings.ambient!==false;$('setMusic').checked=!!settings.music;$('setGender').value=settings.gender||'m';$('setSkin').value=String(settings.skin??1);$('setHairC').value=String(settings.hairC??1);$('setVolume').value=Math.round(settings.volume*100);$('setShadows').checked=settings.shadows;$('setDust').checked=settings.dust;$('setQuality').value=String(settings.quality);$('setSens').value=Math.round(settings.sens*100);$('setFollow').checked=camFollow;$('setMute').checked=Sfx.muted;}
@@ -2371,7 +2382,7 @@ async function mpConnect(){
   if(MP.on)mpDisconnect(true);
   const soloSnapshot=coopClone(snapshot());
   if(!Tycoon.save(soloSnapshot)){mpStatus('⚠ Sauvegarde solo indisponible : vérifie que le stockage du navigateur est autorisé.');return;}
-  MP.soloBackup=soloSnapshot;
+  MP.soloBackup=soloSnapshot;roleRoster.clear();lastTeamDay=null;rolePending=false;
   MP.room=room;settings.mpRoom=room;invitationSalle='';mpRoomDraft=null;$('mpRoom').value=room;
   const nm=$('mpName').value.trim().slice(0,18);if(nm)settings.name=nm;applySettings();
   rotationReseau.reset();
@@ -2384,7 +2395,7 @@ async function mpConnect(){
   $('chat').hidden=false;renderMp();
 }
 function mpDisconnect(silent){
-  if(MP.es){MP.es.close();MP.es=null;}const was=MP.on;MP.on=false;paused=menuOpen||!$('questModal').hidden;
+  if(MP.es){MP.es.close();MP.es=null;}const was=MP.on;MP.on=false;roleRoster.clear();lastTeamDay=null;rolePending=false;paused=menuOpen||!$('questModal').hidden;
   for(const id of teamSignals.keys())removeSignal(id);lastSignal=-Infinity;
   for(const p of MP.players.values())removeRemote(p);MP.players.clear();$('chat').hidden=true;
   if(was&&MP.soloBackup){
@@ -2463,7 +2474,8 @@ function mpOnMessage(m){
   if(m.t==='hit'||m.t==='carry'||m.t==='throw'){friendMsg(m);return;}
   if(m.t==='fx'){friendFx(m);return;}
   if(m.t==='note'){if(!mpIsHost()){MP.noMirror=true;notify(m.msg,m.kind||'');MP.noMirror=false;if(m.kind==='goal')confetti(30);}return;}
-  if(m.t==='day'){if(!mpIsHost()&&m.sum)showDay(m.sum);return;}
+  if(m.t==='day'){if(!mpIsHost()&&m.sum)receiveTeamDay(m.sum);return;}
+  if(m.t==='roles'){readRoles(m.players);return;}
   if(m.t==='full'){mpStatus('La salle est pleine (8 joueurs maximum).');mpDisconnect(true);return;}
   if(m.t==='join'){chatLine('🌐',m.name+' a rejoint l’usine.');Sfx.play('sms');MP.lastSent='';if(mpIsHost())worldSend(true);return;}
   if(m.t==='leave'){if(mpIsHost()&&m.from&&sampleOwner()===m.from){Tournees.leave(economy.tour,m.from);worldSend(true);}
@@ -2663,9 +2675,78 @@ $('chatInput').addEventListener('keydown',e=>{
   else if(e.key==='Escape')closeChat();
 });
 for(const b of document.querySelectorAll('[data-emote]'))b.onclick=()=>{mpPost({t:'e',e:b.dataset.emote});cheer();chatLine(settings.name||'Moi',b.textContent);};
+const roleRoster=new Map();
+let roleSignature='',rolePending=false;
+const roleId=()=>RolesAtelier.lire(roleRoster.get(MP.id)?.role);
+const roleNom=id=>RolesAtelier.roles[RolesAtelier.lire(id)].nom;
+function readRoles(players){
+  if(!Array.isArray(players))return;
+  roleRoster.clear();
+  for(const p of players.slice(0,8)){
+    if(typeof p?.id==='string'&&p.id)roleRoster.set(p.id,{name:typeof p.name==='string'?p.name:'Opérateur',role:RolesAtelier.lire(p.role)});
+  }
+  renderMp();
+}
+async function changeRole(id){
+  if(!MP.on||rolePending||!RolesAtelier.valide(id)||id===roleId())return;
+  const room=MP.room,es=MP.es;
+  rolePending=true;renderRoles();
+  try{
+    const path='/mp/send?'+new URLSearchParams({room,id:MP.id});
+    const result=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:'role',role:id}),signal:AbortSignal.timeout(8000)});
+    if(MP.es===es)$('roleFeedback').textContent=result.ok?'Rôle choisi : '+roleNom(id)+'.':result.status===409?'Ce rôle est complet. Réessaie quand une place se libère.':'Changement de rôle impossible. Réessaie.';
+  }catch{if(MP.es===es)$('roleFeedback').textContent='Connexion indisponible. Réessaie.';}
+  finally{if(MP.es===es){rolePending=false;renderRoles();}}
+}
+function renderRoles(){
+  $('mpRoles').hidden=!MP.on;
+  if(!MP.on){$('roleFeedback').textContent='';return;}
+  const own=roleId(),connected=roleRoster.has(MP.id),esOpen=MP.es?.readyState===EventSource.OPEN;
+  const occupancy=Object.keys(RolesAtelier.roles).map(id=>RolesAtelier.compte(roleRoster,id));
+  const coverage=RolesAtelier.couverture(roleRoster);
+  const signature=JSON.stringify([own,connected,esOpen,rolePending,occupancy,!!lastTeamDay,[...coverage],Array.from(roleRoster.values(),x=>x.name)]);
+  if(signature===roleSignature)return;roleSignature=signature;
+  let i=0;
+  for(const [id,d] of Object.entries(RolesAtelier.roles)){
+    const c=occupancy[i++],full=c>=d.places;
+    const b=$('roleCards').querySelector('[data-role="'+id+'"]');
+    b.querySelector('.role-places').textContent=d.places===Infinity?'Places libres':c+' / '+d.places+(full?' · Complet':'');
+    b.setAttribute('aria-pressed',String(id===own));b.disabled=!connected||!esOpen||rolePending||id===own||full;
+  }
+  const plan=$('rolePlan');plan.hidden=!coverage.size;plan.replaceChildren();
+  if(coverage.size){
+    ui('b',plan,coverage.size===1?'Tu couvres tous les postes':coverage.size===2?'Répartition automatique à deux':'Répartition des postes');
+    for(const [id,postes] of coverage)ui('span',plan,(id===MP.id?'Toi':roleRoster.get(id).name)+' : '+(postes.map(roleNom).join(' + ')||'Renfort'));
+  }
+  const shortcuts=$('roleActions');shortcuts.replaceChildren();
+  const assigned=coverage.get(MP.id)||[];
+  for(const id of assigned.length?assigned:['libre'])addRoleShortcut(shortcuts,id);
+  $('roleDay').hidden=!lastTeamDay;
+}
+for(const [id,d] of Object.entries(RolesAtelier.roles)){
+  const b=ui('button',$('roleCards'));b.type='button';b.className='role-card';b.dataset.role=id;
+  ui('b',b,d.nom);ui('small',b,d.detail);ui('span',b).className='role-places';
+  b.onclick=()=>changeRole(id);
+}
+const roleLabels={production:'Accès pupitre',manutention:'Voir le stock et les palettes',livraison:'Voir les commandes',libre:'Voir les missions'};
+function addRoleShortcut(container,id){
+  const b=ui('button',container,roleLabels[id]);b.type='button';b.className='secondary';b.onclick=()=>openRoleAction(id);
+}
+for(const id of ['production','manutention','livraison'])addRoleShortcut($('soloRoleActions'),id);
+function openRoleAction(own){
+  toggleMenu(false);
+  if(own==='production'){
+    if(near()&&!handling.driving)openPanel(true);
+    else notify('Pupitre : rejoins la console de la machine, puis appuie sur E.');
+  }else if(own==='manutention')openBoard('plan');
+  else if(own==='livraison')togglePhone(true);
+  else toggleQuests(true);
+}
+$('roleDay').onclick=()=>{if(lastTeamDay){toggleMenu(false);showDay(lastTeamDay);}};
 let mpListMarkup='',mpLobbyKey='';
 function renderMp(){
   const list=$('mpList');if(!list)return;
+  renderRoles();
   const lobbyKey=JSON.stringify([MP.on,MP.room,MP.players.size,mpJoining,MP.es?.readyState,invitationSalle]);
   if(lobbyKey!==mpLobbyKey){
     mpLobbyKey=lobbyKey;
@@ -2678,8 +2759,8 @@ function renderMp(){
     if(!MP.on){$('mpInviteOutput').hidden=true;$('mpInviteFeedback').textContent='';}
   }
   $('teamChoices').hidden=!MP.on;setTeamButtons();
-  const rows=[`<div class="slot"><div><b>💶 Caisse commune : ${money(economy.cash)}</b><small>Usine, bobines et économie partagées dans « ${MP.room.replace(/[<>&]/g,'')} »</small></div></div>`,`<div class="slot"><div><b>${(settings.name||'Opérateur').replace(/[<>&]/g,'')} (toi)</b><small>Opérateur connecté</small></div></div>`];
-  for(const p of MP.players.values())rows.push(`<div class="slot"><div><b>${String(p.name).replace(/[<>&]/g,'')}${MP.host===p.id?' · hôte':''}${MP.driverId===p.id?' · 🚜 conduit':''}</b><small>Partage la caisse commune</small></div></div>`);
+  const rows=[`<div class="slot"><div><b>💶 Caisse commune : ${money(economy.cash)}</b><small>Usine, bobines et économie partagées dans « ${MP.room.replace(/[<>&]/g,'')} »</small></div></div>`,`<div class="slot"><div><b>${(settings.name||'Opérateur').replace(/[<>&]/g,'')} (toi)</b><small>${roleNom(roleId())}</small></div></div>`];
+  for(const p of MP.players.values())rows.push(`<div class="slot"><div><b>${String(p.name).replace(/[<>&]/g,'')}${MP.host===p.id?' · hôte':''}${MP.driverId===p.id?' · 🚜 conduit':''}</b><small>${roleNom(roleRoster.get(p.id)?.role)}</small></div></div>`);
   const markup=MP.on?rows.join(''):'';
   if(markup!==mpListMarkup){mpListMarkup=markup;list.innerHTML=markup;}
   const heading=MP.on?'🌐 Salle « '+MP.room+' » · '+(MP.players.size+1)+' joueur(s) · Entrée pour écrire':'';

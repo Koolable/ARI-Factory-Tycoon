@@ -1,0 +1,28 @@
+ARI Factory Tycoon — V7 Équipe ouverte
+
+Dans le menu Multijoueur, choisissez votre poste :
+* Pupitre : 1 joueur
+* Manutention : 2 joueurs
+* Livraison : 1 joueur
+* Renfort : sans limite de place, dans la limite des 8 joueurs par salon
+
+On peut changer à tout moment. Un rôle complet n’est pas disponible,
+et on garde son ancien rôle si une demande concurrente est refusée.
+Les rôles donnent des repères et des raccourcis ; ils n’interdisent pas
+les autres commandes du jeu. Quitter rend sa place disponible.
+La manutention ne nécessite pas deux personnes pour pouvoir agir.
+
+Pas de limite de temps pour le salon. Les bilans de journée n’interrompent
+plus les commandes en multijoueur : le dernier est dans le menu.
+Les défis facultatifs conservent leurs chronos et leurs primes.
+Quand le salon est vide, l’usine ne simule rien. Elle reprend la dernière
+sauvegarde si le stockage du serveur la conserve.
+
+Serveur local : node multijoueur/serveur.js
+Tests : node --test tests/*.test.cjs
+
+En solo, tu couvres tous les postes. À plusieurs, les postes non choisis
+sont répartis entre les présents. Quand un joueur quitte la salle, ces
+attributions s’ajustent automatiquement sans déplacer les places déjà
+prises. Les raccourcis des postes cumulés apparaissent dans le menu.
+Les attributions d’appoint ne bloquent pas une prise de poste.

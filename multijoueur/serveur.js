@@ -14,6 +14,7 @@ const rooms=new Map(); // salle → {players:Map(id→{res,last,name,seen}), hos
 const clean=(s,n)=>String(s||'').replace(/[^\p{L}\p{N} _\-'.]/gu,'').trim().slice(0,n);
 
 const crypto=require('crypto');
+const RolesAtelier=require('../roles-atelier.js');
 const storageDir=path.resolve(process.env.ARI_SAVE_DIR||path.join(os.homedir(),'.ari-factory-tycoon','salles'));
 const savePath=name=>path.join(storageDir,crypto.createHash('sha256').update(name).digest('hex')+'.json');
 const validWorld=w=>w&&w.reel&&w.handling&&Number.isFinite(w.reel.length);
@@ -35,6 +36,9 @@ function room(name){
 }
 const send=(c,msg)=>c.res.write(`data: ${JSON.stringify(msg)}\n\n`);
 function broadcast(R,from,msg){const data=`data: ${JSON.stringify({...msg,from})}\n\n`;for(const [id,c] of R.players)if(id!==from)c.res.write(data);}
+function announceRoles(R){
+  broadcast(R,'',{t:'roles',players:Array.from(R.players,([id,p])=>({id,name:p.name,role:RolesAtelier.lire(p.role)}))});
+}
 function saveRoom(R){
   if(!R.dirty||!R.checkpoint)return true;
   try{
@@ -80,19 +84,20 @@ const server=http.createServer((req,res)=>{
     if(R.players.size>=MAX_PLAYERS&&!R.players.has(id)){send({res},{t:'full'});return res.end();}
     R.players.get(id)?.res.end();
     for(const [pid,c] of R.players)if(c.last)res.write(`data: ${JSON.stringify({...c.last,from:pid})}\n\n`);
-    const me={res,last:null,name,seen:Date.now()};R.players.set(id,me);
+    const me={res,last:null,name,seen:Date.now(),role:RolesAtelier.lire(R.players.get(id)?.role)};R.players.set(id,me);
     if(!R.host||!R.players.has(R.host)){R.host=id;R.worldAt=Date.now();}
     send(me,hostMessage(R,id));
     if(R.host===id)R.restored=false;
     if(R.world&&R.host!==id)send(me,{t:'world',v:R.version,world:R.world,eco:R.eco,from:R.host});
     broadcast(R,id,{t:'join',name});
+    announceRoles(R);
     console.log(`+ ${name} a rejoint la salle ${r} (${R.players.size} joueur(s))`);
     const ping=setInterval(()=>res.write(': ping\n\n'),15000);
     req.on('close',()=>{
       clearInterval(ping);if(R.players.get(id)?.res!==res)return;
       R.players.delete(id);broadcast(R,id,{t:'leave',name});console.log(`- ${name} a quitté la salle ${r}`);
       if(!R.players.size){R.host=null;if(saveRoom(R))rooms.delete(r);else R.restored=true;}
-      else if(R.host===id)pickHost(R,id);
+      else {if(R.host===id)pickHost(R,id);announceRoles(R);}
     });
     return;
   }
@@ -107,6 +112,12 @@ const server=http.createServer((req,res)=>{
       if(!c||typeof msg!=='object'||!msg||typeof msg.t!=='string'){res.writeHead(403);return res.end();}
       c.seen=Date.now();
       switch(msg.t){
+        case 'role':{
+          const result=RolesAtelier.affecter(R.players,id,msg.role);
+          if(result==='complet'||result==='invalide'){
+            res.writeHead(result==='complet'?409:400);return res.end();
+          }
+          announceRoles(R);break;}
         case 'world':{ // état complet : seul l'hôte peut l'envoyer
           if(R.host!==id){res.writeHead(409);return res.end();}
           const w=msg.world;
